@@ -557,7 +557,7 @@ class WriterAgentAiGrammarProofreader(unohelper.Base, XProofreader, XServiceInfo
         """Return the grammar locale used by this proofreader implementation."""
         profile = self._resolved_profile()
         if profile.provider == "harper":
-            # Harper lints English only. hasLocale and doProofreading both read this rule,
+            # Harper lints English and its plugin languages. hasLocale and doProofreading both read this rule,
             # and HarperProofreader inherits it through its fixed "harper" profile.
             return _harper_module().normalize_harper_locale_to_bcp47(a_locale)
         return normalize_uno_locale_to_bcp47(a_locale)

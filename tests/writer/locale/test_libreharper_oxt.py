@@ -120,10 +120,16 @@ def test_harper_locale_normalization_matrix() -> None:
         ("en-GB", "GB", "en-GB"),
         ("en-Latn-US", "", "en-US"),
         ("de", "DE", None),
+        ("sk", "SK", "sk-SK"),
+        ("sk", "", "sk-SK"),
+        ("cs", "CZ", None),
     )
-    for lang, country, expected in matrix:
-        locale = SimpleNamespace(Language=lang, Country=country, Variant="")
-        assert normalize_harper_locale_to_bcp47(locale) == expected
+    from unittest.mock import patch
+
+    with patch("plugin.writer.locale.harper.harper_plugin_installed", return_value=True):
+        for lang, country, expected in matrix:
+            locale = SimpleNamespace(Language=lang, Country=country, Variant="")
+            assert normalize_harper_locale_to_bcp47(locale) == expected
     assert normalize_harper_locale_to_bcp47(None) is None
 
 

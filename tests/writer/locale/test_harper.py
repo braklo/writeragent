@@ -15,6 +15,8 @@ import threading
 import time
 import urllib.error
 from typing import Any, cast
+import sys
+
 import pytest
 
 from plugin.contrib.lsp.json_rpc_framing import read_exactly
@@ -112,6 +114,32 @@ def test_harper_lsp_settings_dialect_mapping() -> None:
     assert _harper_lsp_settings("en-IN", "/tmp")["harper-ls"]["dialect"] == "Indian"
     assert _harper_lsp_settings("en-US", "/tmp")["harper-ls"]["dialect"] == "American"
     assert _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]["userDictPath"] == str(Path("/tmp") / "harper-dictionary.txt")
+
+def test_harper_lsp_settings_language() -> None:
+    assert _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]["language"] == "en"
+    sk = _harper_lsp_settings("sk-SK", "/tmp")["harper-ls"]
+    assert sk["language"] == "sk"
+    assert "dialect" not in sk
+    assert sk["userDictPath"] == str(Path("/tmp") / "harper-dictionary.txt")
+
+
+def test_plugin_language_needs_installed_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    harper_module.harper_plugin_installed.cache_clear()
+    sk = SimpleNamespace(Language="sk", Country="SK", Variant="")
+    try:
+        assert harper_module.normalize_harper_locale_to_bcp47(sk) is None
+        plugins = tmp_path / "harper" / "plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "harper-sk.wasm").write_bytes(b"\0asm")
+        harper_module.harper_plugin_installed.cache_clear()
+        assert harper_module.normalize_harper_locale_to_bcp47(sk) == "sk-SK"
+    finally:
+        harper_module.harper_plugin_installed.cache_clear()
+
 
 def test_apply_bcp47_reopens_document_under_new_uri() -> None:
     """A dialect or language change must not let harper-ls's unversioned republish answer the next lint."""

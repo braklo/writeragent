@@ -11,11 +11,13 @@ worker / trusted RPC path used by LanguageTool and Vale).
 from __future__ import annotations
 
 import enum
+import functools
 import logging
 import os
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -86,11 +88,37 @@ HARPER_DIALECTS: dict[str, str] = {
     "en-IN": "Indian",
 }
 
-HARPER_LOCALE_TAGS: tuple[str, ...] = tuple(HARPER_DIALECTS)
+# Other languages come from harper-ls language plugins: a harper-ls built with plugin
+# support checks language <id> when it finds harper-<id>.wasm in its plugin directory.
+HARPER_PLUGIN_LANGUAGES: dict[str, str] = {
+    "sk-SK": "sk",
+}
+
+HARPER_LOCALE_TAGS: tuple[str, ...] = tuple(HARPER_DIALECTS) + tuple(HARPER_PLUGIN_LANGUAGES)
+
+
+def harper_plugin_dir() -> Path:
+    """harper-ls's default plugin directory (``dirs::config_dir()`` + ``harper/plugins``)."""
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "harper" / "plugins"
+
+
+@functools.lru_cache(maxsize=None)
+def harper_plugin_installed(language_id: str) -> bool:
+    """True when harper-ls will find the plugin for ``language_id`` (checked once per process).
+
+    Without the plugin harper-ls ignores ``language`` and would check the text as English.
+    """
+    return (harper_plugin_dir() / f"harper-{language_id}.wasm").is_file()
 
 
 def normalize_harper_locale_to_bcp47(a_locale: Any) -> str | None:
-    """Preserve the regional English dialects understood by Harper."""
+    """Preserve the regional English dialects, and the plugin languages whose plugin is installed."""
     if a_locale is None:
         return None
     language = a_locale.Language.strip()
@@ -102,12 +130,20 @@ def normalize_harper_locale_to_bcp47(a_locale: Any) -> str | None:
     if country and language and "-" not in language and "_" not in language:
         tag = f"{language}-{country}"
     normalized = normalize_detected_bcp47(tag)
-    return normalized if normalized in HARPER_LOCALE_TAGS else None
+    if normalized in HARPER_DIALECTS:
+        return normalized
+    plugin_language = HARPER_PLUGIN_LANGUAGES.get(normalized or "")
+    return normalized if plugin_language and harper_plugin_installed(plugin_language) else None
 
 
 def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
-    dialect = HARPER_DIALECTS.get(bcp47, "American")
-    settings: dict[str, Any] = {"dialect": dialect}
+    plugin_language = HARPER_PLUGIN_LANGUAGES.get(bcp47)
+    settings: dict[str, Any]
+    if plugin_language:
+        settings = {"language": plugin_language}
+    else:
+        # "language" too, so a switch back from a plugin language reaches English again.
+        settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
     if user_config_dir:
         settings["userDictPath"] = str(Path(user_config_dir) / "harper-dictionary.txt")
     return {"harper-ls": settings}
