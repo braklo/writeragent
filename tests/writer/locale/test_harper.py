@@ -161,6 +161,56 @@ def test_apply_bcp47_reopens_document_under_new_uri() -> None:
     assert sent == []
 
 
+def _fake_lingu_ctx(configured: dict[str, tuple[str, ...]]) -> Any:
+    """ctx whose LinguServiceManager reports ``configured`` spell checkers per Language-Country."""
+    lsm = MagicMock()
+    lsm.getConfiguredServices.side_effect = lambda _svc, loc: configured.get(f"{loc.Language}-{loc.Country}", ())
+    ctx = MagicMock()
+    ctx.ServiceManager.createInstanceWithContext.return_value = lsm
+    return ctx
+
+
+def _fake_locales(tags: Any) -> tuple[Any, ...]:
+    from types import SimpleNamespace
+
+    return tuple(SimpleNamespace(Language=t.split("-")[0], Country=t.split("-")[1], Variant="") for t in tags)
+
+
+def test_harper_spelling_off_where_libreoffice_has_a_spell_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hunspell on for sk-SK: Harper checks grammar only there; en-US without it keeps Harper spelling."""
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_checked_at", None)
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
+    monkeypatch.setattr("plugin.writer.locale.grammar_proofread_locale.uno_locales_for_tags", _fake_locales)
+    ctx = _fake_lingu_ctx({"sk-SK": ("org.openoffice.lingu.MySpellSpellChecker",), "en-GB": ("org.extension.libreharper.comp.pyuno.HarperSpellChecker",)})
+    assert harper_module.refresh_lo_spellchecker_tags(ctx) == frozenset({"sk-SK"})
+    assert _harper_lsp_settings("sk-SK", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": False, "SlovakSpellCheck": False}
+    assert "linters" not in _harper_lsp_settings("en-US", "/tmp")["harper-ls"]
+    assert "linters" not in _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]  # our own spell checker does not count
+
+
+def test_spell_checker_change_reconfigures_harper_ls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turning Hunspell on for the current language must reach harper-ls although the language is the same."""
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
+    with patch.object(HarperLSClient, "_initialize", lambda self: None):
+        client = HarperLSClient("/bin/harper-ls", bcp47="sk-SK")
+    sent: list[dict[str, Any]] = []
+    with patch.object(client, "_write", sent.append):
+        client._apply_bcp47("sk-SK")
+        assert sent == []
+        monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset({"sk-SK"}))
+        client._apply_bcp47("sk-SK")
+    assert sent[-1]["method"] == "workspace/didChangeConfiguration"
+    assert sent[-1]["params"]["settings"]["harper-ls"]["linters"]["SlovakSpellCheck"] is False
+
+
+def test_spell_checker_lookup_error_keeps_previous_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_checked_at", None)
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset({"en-US"}))
+    ctx = MagicMock()
+    ctx.ServiceManager.createInstanceWithContext.side_effect = RuntimeError("no service manager")
+    assert harper_module.refresh_lo_spellchecker_tags(ctx) == frozenset({"en-US"})
+
+
 @patch("subprocess.Popen")
 def test_harper_ls_client_and_check(mock_popen: MagicMock) -> None:
     mock_popen.return_value = _mock_harper_lsp_stream(

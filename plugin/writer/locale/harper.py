@@ -96,6 +96,15 @@ HARPER_PLUGIN_LANGUAGES: dict[str, str] = {
 
 HARPER_LOCALE_TAGS: tuple[str, ...] = tuple(HARPER_DIALECTS) + tuple(HARPER_PLUGIN_LANGUAGES)
 
+# Harper's spelling linters (English, and the Slovak plugin's). Turned off for a locale whose
+# spelling LibreOffice gives to its own spell checker (Hunspell), so Writer does not underline a
+# misspelling twice; Harper then checks grammar only there.
+HARPER_SPELL_LINTERS: tuple[str, ...] = ("SpellCheck", "SlovakSpellCheck")
+_LO_SPELLCHECKER_TTL_SEC = 10.0
+_lo_spellchecker_lock = threading.Lock()
+_lo_spellchecker_tags: frozenset[str] = frozenset()
+_lo_spellchecker_checked_at: float | None = None
+
 
 def harper_plugin_dir() -> Path:
     """harper-ls's default plugin directory (``dirs::config_dir()`` + ``harper/plugins``)."""
@@ -146,7 +155,39 @@ def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
         settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
     if user_config_dir:
         settings["userDictPath"] = str(Path(user_config_dir) / "harper-dictionary.txt")
+    if bcp47 in _lo_spellchecker_tags:
+        settings["linters"] = dict.fromkeys(HARPER_SPELL_LINTERS, False)
     return {"harper-ls": settings}
+
+
+def refresh_lo_spellchecker_tags(ctx: Any) -> frozenset[str]:
+    """Harper locales that have another LibreOffice spell checker configured (cached briefly).
+
+    Reads the Linguistic settings (Tools > Options > Language Settings > Writing Aids), so
+    turning Hunspell on or off for a language takes effect within ``_LO_SPELLCHECKER_TTL_SEC``.
+    On error the previous answer stays.
+    """
+    global _lo_spellchecker_tags, _lo_spellchecker_checked_at
+    now = time.monotonic()
+    with _lo_spellchecker_lock:
+        if _lo_spellchecker_checked_at is not None and now - _lo_spellchecker_checked_at < _LO_SPELLCHECKER_TTL_SEC:
+            return _lo_spellchecker_tags
+        _lo_spellchecker_checked_at = now
+        try:
+            from plugin.writer.locale.grammar_proofread_locale import uno_locales_for_tags
+
+            lsm = ctx.ServiceManager.createInstanceWithContext("com.sun.star.linguistic2.LinguServiceManager", ctx)
+            tags = set()
+            for tag, loc in zip(HARPER_LOCALE_TAGS, uno_locales_for_tags(HARPER_LOCALE_TAGS)):
+                services = lsm.getConfiguredServices("com.sun.star.linguistic2.SpellChecker", loc)
+                if any(not str(name).startswith("org.extension.libreharper.") for name in services or ()):
+                    tags.add(tag)
+            if frozenset(tags) != _lo_spellchecker_tags:
+                log.info("[harper] LibreOffice spell checker active for %s; Harper spelling off there", sorted(tags))
+            _lo_spellchecker_tags = frozenset(tags)
+        except Exception as e:
+            log.warning("[harper] spell checker lookup failed, keeping %s: %s", sorted(_lo_spellchecker_tags), e)
+        return _lo_spellchecker_tags
 
 
 _HARPER_FAIL_COOLDOWN_SEC = 30.0
@@ -625,10 +666,11 @@ class HarperLSClient:
             self._write(_lsp_notification("textDocument/didChange", {"textDocument": {"uri": self.uri, "version": version}, "contentChanges": [{"text": text}]}))
 
     def _apply_bcp47(self, bcp47: str) -> None:
-        if bcp47 == self._bcp47:
+        settings = _harper_lsp_settings(bcp47, self.user_config_dir)
+        if bcp47 == self._bcp47 and settings == self._lsp_settings:
             return
         self._bcp47 = bcp47
-        self._lsp_settings = _harper_lsp_settings(bcp47, self.user_config_dir)
+        self._lsp_settings = settings
         # harper-ls answers a configuration change by publishing diagnostics for every open
         # document, without a version and before it has relinted the new text. Close the
         # document and lint the next text under a new URI, so that publish cannot be taken
@@ -830,6 +872,7 @@ def harper_try_lint(text: str, user_config_dir: str, bcp47: str, *, ctx: Any) ->
         log.error("[harper] lint skipped: empty user config dir")
         return None
 
+    refresh_lo_spellchecker_tags(ctx)
     try:
         box: dict[str, Any] = {}
         done = threading.Event()
