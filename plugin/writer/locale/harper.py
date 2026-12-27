@@ -47,6 +47,12 @@ _JSONRPC = "2.0"
 
 _LINT_BUDGET_SEC = 15.0
 _DIALOG_LINT_BUDGET_SEC: float = 2.0
+# harper-ls compiles a language plugin the first time it loads it and then writes the result to
+# its cache. That takes longer than the dialog budget, and closing harper-ls on that timeout
+# throws the compilation away, so every later attempt would time out the same way. The first
+# lints in a plugin language therefore get this budget on the main thread too.
+_PLUGIN_FIRST_LINT_BUDGET_SEC: float = 15.0
+_PLUGIN_FIRST_LINT_ATTEMPTS = 2
 _INIT_BUDGET_SEC = 5.0
 _UI_STATE_LOCK_WAIT_SEC: float = 0.05
 _SHUTDOWN_LOCK_WAIT_SEC: float = 1.0
@@ -219,6 +225,8 @@ class HarperRuntime:
     state: HarperRuntimeState
     failed_at: float
     linting_client: HarperLSClient | None
+    plugin_loaded: set[str]
+    plugin_first_lints: dict[str, int]
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -226,6 +234,8 @@ class HarperRuntime:
         self.state = HarperRuntimeState.IDLE
         self.failed_at = 0.0
         self.linting_client = None
+        self.plugin_loaded = set()
+        self.plugin_first_lints = {}
 
     def shutdown(self) -> None:
         """Close every cached harper-ls client.
@@ -422,6 +432,18 @@ class HarperRuntime:
                     error_count,
                 )
 
+    def main_thread_lint_budget(self, bcp47: str) -> float:
+        """Budget for a lint on the main thread: longer while a plugin language has not linted yet.
+
+        The long budget is limited to ``_PLUGIN_FIRST_LINT_ATTEMPTS`` lints per language, so a
+        harper-ls that cannot load the plugin at all does not hold every later dialog check.
+        """
+        if bcp47 not in HARPER_PLUGIN_LANGUAGES or bcp47 in self.plugin_loaded:
+            return _DIALOG_LINT_BUDGET_SEC
+        if self.plugin_first_lints.get(bcp47, 0) >= _PLUGIN_FIRST_LINT_ATTEMPTS:
+            return _DIALOG_LINT_BUDGET_SEC
+        return _PLUGIN_FIRST_LINT_BUDGET_SEC
+
     def lint_now(
         self,
         text: str,
@@ -450,6 +472,9 @@ class HarperRuntime:
                 return None, f"state_{self.state.value}"
             self.state = HarperRuntimeState.READY
             self.linting_client = client
+            first_plugin_lint = bcp47 in HARPER_PLUGIN_LANGUAGES and bcp47 not in self.plugin_loaded
+            if first_plugin_lint:
+                self.plugin_first_lints[bcp47] = self.plugin_first_lints.get(bcp47, 0) + 1
             try:
                 res = self._lint_with_client(
                     client,
@@ -458,6 +483,8 @@ class HarperRuntime:
                     deadline=deadline,
                     cancel_event=cancel_event,
                 )
+                if first_plugin_lint:
+                    self.plugin_loaded.add(bcp47)
                 return res, None
             finally:
                 self.linting_client = None
@@ -879,7 +906,8 @@ def harper_try_lint(text: str, user_config_dir: str, bcp47: str, *, ctx: Any) ->
         cancel_event = threading.Event()
 
         # VCL proofreading has no Stop, so the dialog budget is 2 s; Dummy-* stays 15 s.
-        budget = _DIALOG_LINT_BUDGET_SEC if main.is_current() else _LINT_BUDGET_SEC
+        # A plugin language that has not linted yet gets longer on the main thread too.
+        budget = runtime.main_thread_lint_budget(bcp47) if main.is_current() else _LINT_BUDGET_SEC
         # One clock for the waiter and the worker. A late worker must not start
         # a fresh budget after the caller has already timed out.
         deadline = time.monotonic() + budget

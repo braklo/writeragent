@@ -1793,6 +1793,57 @@ def test_harper_try_lint_main_thread_budget_cancels() -> None:
     assert res is None
 
 
+def _main_thread_wait_timeout(bcp47: str) -> float:
+    recorded_timeout: list[float] = []
+
+    def fake_wait(done: threading.Event, ctx: object, *, timeout: float) -> bool:
+        del done, ctx
+        recorded_timeout.append(timeout)
+        return False
+
+    with patch("plugin.framework.queue_executor.main.is_current", return_value=True), \
+         patch("plugin.framework.vcl_pumping.wait_while_pumping", side_effect=fake_wait), \
+         patch("plugin.writer.locale.harper.harper_ensure_ready_async"):
+        assert harper_try_lint("Ahoj.", "/tmp", bcp47=bcp47, ctx=object()) is None
+    assert len(recorded_timeout) == 1
+    return recorded_timeout[0]
+
+
+def test_first_plugin_lint_on_main_thread_gets_the_long_budget() -> None:
+    # harper-ls compiles the plugin on its first load; the 2 s dialog budget would close it
+    # before the compilation reaches the cache, and every later attempt would start over.
+    fresh = harper_module.HarperRuntime()
+    with patch.object(harper_module, "runtime", fresh):
+        assert _main_thread_wait_timeout("sk-SK") > 14
+        # English needs no plugin and keeps the dialog budget.
+        assert _main_thread_wait_timeout("en-US") < 2.5
+
+
+def test_plugin_lint_budget_drops_to_dialog_budget_once_the_plugin_has_linted() -> None:
+    fresh = harper_module.HarperRuntime()
+    client = MagicMock()
+    client.is_alive.return_value = True
+    client.lint.return_value = []
+    fresh.clients["harper-ls"] = client
+    assert fresh.lint_now("Ahoj.", bcp47="sk-SK") == ({"errors": []}, None)
+    assert fresh.plugin_loaded == {"sk-SK"}
+    assert fresh.main_thread_lint_budget("sk-SK") == 2.0
+
+
+def test_plugin_long_budget_is_limited_to_two_failed_lints() -> None:
+    fresh = harper_module.HarperRuntime()
+    client = MagicMock()
+    client.is_alive.return_value = True
+    client.lint.side_effect = TimeoutError("Harper LSP operation timed out")
+    fresh.clients["harper-ls"] = client
+    for expected in (15.0, 15.0):
+        assert fresh.main_thread_lint_budget("sk-SK") == expected
+        with pytest.raises(TimeoutError):
+            fresh.lint_now("Ahoj.", bcp47="sk-SK")
+    assert fresh.plugin_loaded == set()
+    assert fresh.main_thread_lint_budget("sk-SK") == 2.0
+
+
 def test_harper_try_lint_off_main_keeps_lint_budget() -> None:
     recorded_timeout: list[float] = []
 
