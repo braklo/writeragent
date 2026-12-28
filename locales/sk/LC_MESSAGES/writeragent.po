@@ -6104,3 +6104,95 @@ msgid ""
 "Remove the source image from the document after OCR inserts its content."
 msgstr ""
 "Odstrániť zdrojový obrázok z dokumentu po tom, čo OCR vloží jeho obsah."
+
+#: plugin/writer/locale/harper_document_text.py
+#, python-format
+msgid "Slide %d"
+msgstr "Snímka %d"
+
+#: plugin/writer/locale/harper_document_text.py
+#, python-format
+msgid "Page %d"
+msgstr "Strana %d"
+
+#: plugin/writer/locale/harper_document_text.py
+msgid "Drawing"
+msgstr "Kresba"
+
+#: plugin/writer/locale/harper_document_text.py
+#, python-format
+msgid "%s, comment"
+msgstr "%s, poznámka"
+
+#: plugin/writer/locale/harper_document_text.py
+#, python-format
+msgid "%s, shape"
+msgstr "%s, útvar"
+
+#: plugin/writer/locale/harper_document_text.py
+msgid "Comment"
+msgstr "Poznámka"
+
+#: plugin/writer/locale/harper_document_text.py
+#, python-format
+msgid "%s, speaker notes"
+msgstr "%s, poznámky rečníka"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "(delete)"
+msgstr "(odstrániť)"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Checks text that LibreOffice does not check while you type: slides, drawings, cells, text frames and comments."
+msgstr "Kontroluje text, ktorý LibreOffice pri písaní nekontroluje: snímky, kresby, bunky, textové rámce a poznámky."
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Check"
+msgstr "Skontrolovať"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "No findings."
+msgstr "Žiadne hlásenia."
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Harper is not available."
+msgstr "Harper nie je k dispozícii."
+
+#: plugin/writer/locale/harper_panel.py
+msgid "The check did not finish. Please check again."
+msgstr "Kontrola sa nedokončila. Spustite ju znova."
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Correct"
+msgstr "Opraviť"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Ignore Once"
+msgstr "Ignorovať raz"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "Ignore All"
+msgstr "Ignorovať všetky"
+
+#: plugin/writer/locale/harper_panel.py
+#, python-format
+msgid "Findings: %d."
+msgstr "Hlásenia: %d."
+
+#: plugin/writer/locale/harper_panel.py
+msgid "(no suggestions)"
+msgstr "(žiadne návrhy)"
+
+#: plugin/writer/locale/harper_panel.py
+msgid "The text has changed or is protected. Please check again."
+msgstr "Text sa zmenil alebo je zamknutý. Skontrolujte ho znova."
+
+#: plugin/writer/locale/harper_panel.py
+#, python-format
+msgid "Only the first %d are listed."
+msgstr "V zozname je len prvých %d."
+
+#: plugin/writer/locale/harper_panel.py
+#, python-format
+msgid "Paragraphs in a language without Harper: %d."
+msgstr "Odseky v jazyku, ktorý Harper nekontroluje: %d."
