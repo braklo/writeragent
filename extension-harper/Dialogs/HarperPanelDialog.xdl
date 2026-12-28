@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dlg:window PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "dialog.dtd">
+<!-- Labels, sizes and positions come from plugin/writer/locale/harper_panel.py; the height of "check" is the row height. -->
+<dlg:window xmlns:dlg="http://openoffice.org/2000/dialog" xmlns:script="http://openoffice.org/2000/script"
+  dlg:id="HarperPanelDialog" dlg:left="0" dlg:top="0" dlg:width="120" dlg:height="220"
+  dlg:closeable="false" dlg:moveable="false" dlg:resizeable="false" dlg:withtitlebar="false" dlg:title="">
+  <dlg:bulletinboard>
+   <dlg:button dlg:id="check" dlg:left="4" dlg:top="4" dlg:width="112" dlg:height="14" dlg:tab-index="0"/>
+   <dlg:text dlg:id="status" dlg:left="4" dlg:top="22" dlg:width="112" dlg:height="18" dlg:multiline="true" dlg:value=""/>
+   <dlg:menulist dlg:id="findings" dlg:left="4" dlg:top="44" dlg:width="112" dlg:height="60" dlg:tab-index="1"/>
+   <dlg:textfield dlg:id="detail" dlg:left="4" dlg:top="108" dlg:width="112" dlg:height="40" dlg:tab-index="2" dlg:readonly="true" dlg:multiline="true" dlg:vscroll="true"/>
+   <dlg:menulist dlg:id="suggestions" dlg:left="4" dlg:top="152" dlg:width="112" dlg:height="14" dlg:tab-index="3" dlg:spin="true"/>
+   <dlg:button dlg:id="fix" dlg:left="4" dlg:top="170" dlg:width="112" dlg:height="14" dlg:tab-index="4"/>
+   <dlg:button dlg:id="ignore_once" dlg:left="4" dlg:top="188" dlg:width="54" dlg:height="14" dlg:tab-index="5"/>
+   <dlg:button dlg:id="ignore_all" dlg:left="62" dlg:top="188" dlg:width="54" dlg:height="14" dlg:tab-index="6"/>
+  </dlg:bulletinboard>
+</dlg:window>
