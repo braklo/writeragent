@@ -36,7 +36,7 @@ from plugin.writer.locale.ai_grammar_proofreader import (
     WriterAgentAiGrammarProofreader,
 )
 from plugin.writer.locale.grammar_proofread_locale import uno_locales_for_tags
-from plugin.writer.locale.harper import HARPER_LOCALE_TAGS, maybe_start_harper_async
+from plugin.writer.locale.harper import harper_locale_tags, maybe_start_harper_async
 
 log = logging.getLogger("writeragent.grammar")
 
@@ -80,7 +80,7 @@ class HarperProofreader(WriterAgentAiGrammarProofreader):  # pyright: ignore[rep
         super().__init__(ctx, *args)
         self._implementation_name = IMPLEMENTATION_NAME
         try:
-            self._locales = uno_locales_for_tags(HARPER_LOCALE_TAGS)
+            self._locales = uno_locales_for_tags(harper_locale_tags(ctx))
         except Exception as exc:
             # Registered degraded: hasLocale / getLocales retry instead of
             # caching ``()`` and silently skipping every proofread.
@@ -114,7 +114,7 @@ class HarperProofreader(WriterAgentAiGrammarProofreader):  # pyright: ignore[rep
         if self._locales or not self._locales_degraded:
             return
         try:
-            built = uno_locales_for_tags(HARPER_LOCALE_TAGS)
+            built = uno_locales_for_tags(harper_locale_tags(self.ctx))
         except Exception as exc:
             if not self._locale_retry_logged:
                 self._locale_retry_logged = True
