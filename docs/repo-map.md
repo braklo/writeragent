@@ -104,6 +104,7 @@ Start here by task.
 | PPT-Master (Impress/Draw) | [archive/ppt-master-integration-plan.md](archive/ppt-master-integration-plan.md) (architecture + [roadmap](archive/ppt-master-integration-plan.md#roadmap)) |
 | Math / HTML import design | [writer/math-tex.md](writer/math-tex.md) |
 | Grammar pipeline (cache, queue) | [writer/grammar-checker-plan.md](writer/grammar-checker-plan.md) |
+| LibreHarper sidebar panel | [writer/harper-panel.md](writer/harper-panel.md) |
 | Test Architecture | [archive/test_architecture_analysis.md](archive/test_architecture_analysis.md) |
 | Native UNO lifecycle / URP dispose breadcrumbs | [framework/uno-test-lifecycle.md](framework/uno-test-lifecycle.md) |
 | Type checking | [framework/type-checking.md](framework/type-checking.md) |

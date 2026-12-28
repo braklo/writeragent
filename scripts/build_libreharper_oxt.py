@@ -55,6 +55,7 @@ LIBREHARPER_MANIFEST = "build/generated/_manifest_libreharper.py"
 LIBREHARPER_EXTENSION_INCLUDES = [
     "extension-harper/description.xml",
     "extension-harper/META-INF/",
+    "extension-harper/Dialogs/",
     "extension-harper/registry/",
     "extension/assets/extension_icon.png",
 ]
@@ -63,7 +64,11 @@ REQUIRED_LIBREHARPER_ARCHIVE_PATHS: tuple[str, ...] = (
     "META-INF/manifest.xml",
     "description.xml",
     "registry/org/openoffice/Office/LinguisticLibreHarperGrammar.xcu",
+    "registry/org/openoffice/Office/UI/LibreHarperFactories.xcu",
+    "registry/org/openoffice/Office/UI/LibreHarperSidebar.xcu",
+    "Dialogs/HarperPanelDialog.xdl",
     "plugin/writer/locale/harper_proofreader.py",
+    "plugin/writer/locale/harper_panel_factory.py",
     "plugin/_manifest.py",
     "plugin/__init__.py",
     "plugin/lib/json_repair/__init__.py",

@@ -136,7 +136,8 @@ def test_libreharper_bundle_excludes_chatpanel_ui() -> None:
         PROJECT_ROOT, "extension-harper", "registry", "org", "openoffice", "Office"
     )
     assert os.path.isfile(os.path.join(harper_registry, "LinguisticLibreHarperGrammar.xcu"))
-    assert not os.path.isdir(os.path.join(harper_registry, "UI"))
+    # The Harper panel has its own files, so a dual install keeps both sidebars.
+    assert sorted(os.listdir(os.path.join(harper_registry, "UI"))) == ["LibreHarperFactories.xcu", "LibreHarperSidebar.xcu"]
 
 
 def test_libreharper_bundle_covers_top_level_plugin_imports() -> None:

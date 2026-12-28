@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest:manifest xmlns:manifest="http://openoffice.org/2001/manifest">
-	<!-- Grammar only. Do not register chat sidebar factory, deck, or dialog
-	     UI — WriterAgent owns the sidebar. Co-install must not steal it. -->
+	<!-- Do not register the chat sidebar factory, deck, or dialog UI: WriterAgent
+	     owns them and co-install must not steal them. The Harper panel has its own
+	     names (LibreHarperDeck, HarperPanel, HarperPanelFactory). -->
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_proofreader.py" />
+	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_panel_factory.py" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/LinguisticLibreHarperGrammar.xcu" />
+	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/UI/LibreHarperFactories.xcu" />
+	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/UI/LibreHarperSidebar.xcu" />
 </manifest:manifest>

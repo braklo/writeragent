@@ -82,6 +82,7 @@ LIBREHARPER_PLUGIN_FILES: tuple[str, ...] = (
     "plugin/framework/send_cancellation.py",
     "plugin/framework/llm_lanes.py",
     "plugin/framework/uno_listeners.py",
+    "plugin/framework/sidebar_column.py",
     "plugin/framework/client/requests.py",
     # requests.py does ``from .http_transport import ...`` at import time.
     # unopkg add executes that module; omitting the shared transport fails
@@ -99,6 +100,8 @@ LIBREHARPER_PLUGIN_FILES: tuple[str, ...] = (
     "plugin/chatbot/dialogs.py",
     "plugin/chatbot/extension_update_check.py",
     "plugin/doc/udprops.py",
+    # harper_document_text.py records corrections LibreOffice does not put on the undo stack.
+    "plugin/doc/compound_undo.py",
     "plugin/scripting/__init__.py",
     "plugin/scripting/sandbox.py",
     "plugin/scripting/venv/__init__.py",
@@ -106,6 +109,9 @@ LIBREHARPER_PLUGIN_FILES: tuple[str, ...] = (
     "plugin/writer/locale/ai_grammar_proofreader.py",
     "plugin/writer/locale/harper.py",
     "plugin/writer/locale/harper_binary.py",
+    "plugin/writer/locale/harper_document_text.py",
+    "plugin/writer/locale/harper_panel.py",
+    "plugin/writer/locale/harper_panel_factory.py",
     "plugin/writer/locale/harper_proofreader.py",
     "plugin/writer/locale/locale_abbrev.py",
     "plugin/writer/locale/grammar_work_queue.py",
