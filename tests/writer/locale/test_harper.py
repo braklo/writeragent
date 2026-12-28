@@ -134,8 +134,60 @@ def test_harper_lsp_settings_language() -> None:
     assert _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]["language"] == "en"
     sk = _harper_lsp_settings("sk-SK", "/tmp")["harper-ls"]
     assert sk["language"] == "sk"
-    assert "dialect" not in sk
+    assert sk["dialect"] == "sk-SK"
     assert sk["userDictPath"] == str(Path("/tmp") / "harper-dictionary.txt")
+
+
+def test_harper_lsp_settings_plugin_languages() -> None:
+    """The locale goes to the plugin as its dialect, so pt-PT and pt-BR need no table here."""
+    for bcp47, language in (("es-MX", "es"), ("uk-UA", "uk"), ("pt-BR", "pt"), ("pt-PT", "pt")):
+        settings = _harper_lsp_settings(bcp47, "")["harper-ls"]
+        assert (settings["language"], settings["dialect"]) == (language, bcp47)
+
+
+@pytest.mark.parametrize(
+    ("bcp47", "linter"),
+    [
+        ("sk-SK", "SlovakSpellCheck"),
+        ("nl-BE", "DutchSpellCheck"),
+        ("fr-CA", "FrenchSpellCheck"),
+        ("es-MX", "SpanishSpellCheck"),
+        ("it-CH", "ItalianSpellCheck"),
+        ("pt-PT", "PortugueseSpellCheck"),
+        ("uk-UA", "UkrainianSpellCheck"),
+        ("de-AT", "GermanSpellCheck"),
+    ],
+)
+def test_spell_linter_of_a_plugin_language(monkeypatch: pytest.MonkeyPatch, bcp47: str, linter: str) -> None:
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset({bcp47}))
+    assert _harper_lsp_settings(bcp47, "")["harper-ls"]["linters"] == {"SpellCheck": False, linter: False}
+    # Explicitly on again: a plugin keeps a rule off when the setting is only left out.
+    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
+    assert _harper_lsp_settings(bcp47, "")["harper-ls"]["linters"] == {"SpellCheck": True, linter: True}
+
+
+def _locale_data_ctx(*tags: str) -> Any:
+    """ctx whose LocaleData2 knows ``tags``."""
+    ctx = MagicMock()
+    ctx.ServiceManager.createInstanceWithContext.return_value.getAllInstalledLocaleNames.return_value = _fake_locales(tags)
+    return ctx
+
+
+def test_locale_list_follows_the_installed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LibreOffice takes a listed language from its other grammar checker, so only installed plugins are listed."""
+    english = tuple(harper_module.HARPER_DIALECTS)
+    ctx = _locale_data_ctx("en-US", "en-NZ", "nl-NL", "nl-BE", "pt-BR", "sk-SK")
+    monkeypatch.setattr(harper_module, "harper_installed_plugins", lambda: frozenset())
+    assert harper_module.harper_locale_tags(ctx) == english
+    monkeypatch.setattr(harper_module, "harper_installed_plugins", lambda: frozenset({"nl", "sk"}))
+    assert harper_module.harper_locale_tags(ctx) == (*english, "nl-BE", "nl-NL", "sk-SK")
+
+
+def test_locale_list_without_locale_data_has_one_locale_per_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(harper_module, "harper_installed_plugins", lambda: frozenset({"pt", "xx"}))
+    ctx = MagicMock()
+    ctx.ServiceManager.createInstanceWithContext.side_effect = RuntimeError("no service manager")
+    assert harper_module.harper_locale_tags(ctx)[-2:] == ("pt-BR", "xx")
 
 
 def test_plugin_language_needs_installed_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,17 +195,19 @@ def test_plugin_language_needs_installed_plugin(tmp_path: Path, monkeypatch: pyt
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    harper_module.harper_plugin_installed.cache_clear()
+    harper_module.harper_installed_plugins.cache_clear()
     sk = SimpleNamespace(Language="sk", Country="SK", Variant="")
     try:
         assert harper_module.normalize_harper_locale_to_bcp47(sk) is None
         plugins = tmp_path / "harper" / "plugins"
         plugins.mkdir(parents=True)
-        (plugins / "harper-sk.wasm").write_bytes(b"\0asm")
-        harper_module.harper_plugin_installed.cache_clear()
+        for name in ("harper-sk.wasm", "harper-en.wasm", "harper-sk.wasm.sha256", "harper-nl.wasm.part"):
+            (plugins / name).write_bytes(b"\0asm")
+        harper_module.harper_installed_plugins.cache_clear()
         assert harper_module.normalize_harper_locale_to_bcp47(sk) == "sk-SK"
+        assert harper_module.harper_installed_plugins() == {"sk"}
     finally:
-        harper_module.harper_plugin_installed.cache_clear()
+        harper_module.harper_installed_plugins.cache_clear()
 
 
 def test_apply_bcp47_reopens_document_under_new_uri() -> None:
@@ -193,14 +247,15 @@ def _fake_locales(tags: Any) -> tuple[Any, ...]:
 
 def test_harper_spelling_off_where_libreoffice_has_a_spell_checker(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hunspell on for sk-SK: Harper checks grammar only there; en-US without it keeps Harper spelling."""
+    monkeypatch.setattr(harper_module, "harper_installed_plugins", lambda: frozenset({"sk"}))
     monkeypatch.setattr(harper_module, "_lo_spellchecker_checked_at", None)
     monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
     monkeypatch.setattr("plugin.writer.locale.grammar_proofread_locale.uno_locales_for_tags", _fake_locales)
     ctx = _fake_lingu_ctx({"sk-SK": ("org.openoffice.lingu.MySpellSpellChecker",), "en-GB": ("org.extension.libreharper.comp.pyuno.HarperSpellChecker",)})
     assert harper_module.refresh_lo_spellchecker_tags(ctx) == frozenset({"sk-SK"})
     assert _harper_lsp_settings("sk-SK", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": False, "SlovakSpellCheck": False}
-    assert "linters" not in _harper_lsp_settings("en-US", "/tmp")["harper-ls"]
-    assert "linters" not in _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]  # our own spell checker does not count
+    assert _harper_lsp_settings("en-US", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": True}
+    assert _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": True}  # our own spell checker does not count
 
 
 def test_spell_checker_change_reconfigures_harper_ls(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2061,7 +2116,7 @@ def test_plugin_lint_budget_drops_to_dialog_budget_once_the_plugin_has_linted() 
     client.lint.return_value = []
     fresh.clients["harper-ls"] = client
     assert fresh.lint_now("Ahoj.", bcp47="sk-SK") == ({"errors": []}, None)
-    assert fresh.plugin_loaded == {"sk-SK"}
+    assert fresh.plugin_loaded == {"sk"}
     assert fresh.main_thread_lint_budget("sk-SK") == 2.0
 
 

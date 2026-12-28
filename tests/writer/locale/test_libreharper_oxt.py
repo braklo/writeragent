@@ -98,6 +98,7 @@ def test_harper_proofreader_skips_register_side_effects_on_no_vcl() -> None:
         patch("plugin.framework.uno_context.desktop_create_is_unsafe", return_value=True),
         patch("plugin.chatbot.extension_update_check.schedule_extension_update_check_once") as mock_update,
         patch("plugin.writer.locale.harper_proofreader.maybe_start_harper_async") as mock_start,
+        patch("plugin.writer.locale.harper.harper_installed_plugins", return_value=frozenset()),
     ):
         HarperProofreader(ctx)
     mock_update.assert_not_called()
@@ -138,10 +139,19 @@ def test_harper_locale_normalization_matrix() -> None:
         ("sk", "SK", "sk-SK"),
         ("sk", "", "sk-SK"),
         ("cs", "CZ", None),
+        ("nl", "BE", "nl-BE"),
+        ("fr", "CA", "fr-CA"),
+        ("es", "MX", "es-MX"),
+        ("it", "", "it-IT"),
+        ("pt", "BR", "pt-BR"),
+        ("pt", "PT", "pt-PT"),
+        ("pt_PT", "", "pt-PT"),
+        ("uk", "UA", "uk-UA"),
     )
     from unittest.mock import patch
 
-    with patch("plugin.writer.locale.harper.harper_plugin_installed", return_value=True):
+    plugins = frozenset({"sk", "nl", "fr", "es", "it", "pt", "uk"})
+    with patch("plugin.writer.locale.harper.harper_installed_plugins", return_value=plugins):
         for lang, country, expected in matrix:
             locale = SimpleNamespace(Language=lang, Country=country, Variant="")
             assert normalize_harper_locale_to_bcp47(locale) == expected

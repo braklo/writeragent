@@ -45,7 +45,7 @@ from plugin.writer.locale import grammar_settings
 from plugin.writer.locale.grammar_obs import get_grammar_status, grammar_obs
 from plugin.writer.locale.grammar_persistence import grammar_registry
 from plugin.writer.locale.harper_binary import emit_progress, get_harper_binary
-from plugin.framework.grammar_rule_ids import HARPER_RULE_PREFIX, make_rule_identifier, normalize_detected_bcp47
+from plugin.framework.grammar_rule_ids import HARPER_RULE_PREFIX, grammar_english_name_for_bcp47, make_rule_identifier, normalize_detected_bcp47
 
 log = logging.getLogger("writeragent.grammar")
 
@@ -100,18 +100,10 @@ HARPER_DIALECTS: dict[str, str] = {
     "en-IN": "Indian",
 }
 
-# Other languages come from harper-ls language plugins: a harper-ls built with plugin
-# support checks language <id> when it finds harper-<id>.wasm in its plugin directory.
-HARPER_PLUGIN_LANGUAGES: dict[str, str] = {
-    "sk-SK": "sk",
-}
-
-HARPER_LOCALE_TAGS: tuple[str, ...] = tuple(HARPER_DIALECTS) + tuple(HARPER_PLUGIN_LANGUAGES)
-
-# Harper's spelling linters (English, and the Slovak plugin's). Turned off for a locale whose
-# spelling LibreOffice gives to its own spell checker (Hunspell), so Writer does not underline a
-# misspelling twice; Harper then checks grammar only there.
-HARPER_SPELL_LINTERS: tuple[str, ...] = ("SpellCheck", "SlovakSpellCheck")
+# Harper's English spelling linter, and the ending of the language plugins' ones ("SlovakSpellCheck").
+# Turned off for a locale whose spelling LibreOffice gives to its own spell checker (Hunspell), so
+# Writer does not underline a misspelling twice; Harper then checks grammar only there.
+_SPELL_LINTER = "SpellCheck"
 _LO_SPELLCHECKER_TTL_SEC = 10.0
 _lo_spellchecker_lock = threading.Lock()
 _lo_spellchecker_tags: frozenset[str] = frozenset()
@@ -130,16 +122,46 @@ def harper_plugin_dir() -> Path:
 
 
 @functools.lru_cache(maxsize=None)
-def harper_plugin_installed(language_id: str) -> bool:
-    """True when harper-ls will find the plugin for ``language_id`` (checked once per process).
+def harper_installed_plugins() -> frozenset[str]:
+    """Languages whose plugin (``harper-<id>.wasm``) harper-ls will find (read once per process).
 
     Without the plugin harper-ls ignores ``language`` and would check the text as English.
     """
-    return (harper_plugin_dir() / f"harper-{language_id}.wasm").is_file()
+    ids = (path.stem.partition("-")[2] for path in harper_plugin_dir().glob("harper-*.wasm"))
+    return frozenset(i for i in ids if i != "en" and re.fullmatch(r"[a-z]{2,3}", i))
+
+
+def _harper_plugin_language(bcp47: str) -> str | None:
+    """The plugin that checks ``bcp47``, or None for English, which harper-ls checks itself."""
+    language = bcp47.partition("-")[0]
+    return language if language != "en" else None
+
+
+def harper_locale_tags(ctx: Any) -> tuple[str, ...]:
+    """The locales this harper-ls can check: English, and every country of the installed plugins.
+
+    LibreOffice gives a language to a grammar checker that lists it, even when ``hasLocale`` then
+    denies it, and takes it from the checker that had it. A language without its plugin must
+    therefore stay out of the list.
+    """
+    tags = list(HARPER_DIALECTS)
+    plugins = harper_installed_plugins()
+    if not plugins:
+        return tuple(tags)
+    names: Any = ()
+    try:
+        names = ctx.ServiceManager.createInstanceWithContext("com.sun.star.i18n.LocaleData2", ctx).getAllInstalledLocaleNames()
+    except Exception as e:
+        log.warning("[harper] LibreOffice locale list unavailable, one locale per plugin: %s", e)
+    countries = {f"{n.Language}-{n.Country}" for n in names if n.Language in plugins and n.Country and not n.Variant}
+    # A language LibreOffice has no locale data for is still listed, under its default tag.
+    known = {tag.partition("-")[0] for tag in countries}
+    countries.update(normalize_detected_bcp47(language) or language for language in plugins - known)
+    return (*tags, *sorted(countries))
 
 
 def normalize_harper_locale_to_bcp47(a_locale: Any) -> str | None:
-    """Preserve the regional English dialects, and the plugin languages whose plugin is installed."""
+    """Preserve the regional English dialects, and the countries of the installed plugin languages."""
     if a_locale is None:
         return None
     language = a_locale.Language.strip()
@@ -150,25 +172,33 @@ def normalize_harper_locale_to_bcp47(a_locale: Any) -> str | None:
     # upper-cases either form.
     if country and language and "-" not in language and "_" not in language:
         tag = f"{language}-{country}"
+    plugin_language, _, region = tag.replace("_", "-").partition("-")
+    plugin_language = plugin_language.lower()
+    if plugin_language in harper_installed_plugins():
+        # Keep the country: the shared registry has one tag per language and would turn pt-PT into pt-BR.
+        return f"{plugin_language}-{region.upper()}" if region else normalize_detected_bcp47(plugin_language) or plugin_language
     normalized = normalize_detected_bcp47(tag)
-    if normalized in HARPER_DIALECTS:
-        return normalized
-    plugin_language = HARPER_PLUGIN_LANGUAGES.get(normalized or "")
-    return normalized if plugin_language and harper_plugin_installed(plugin_language) else None
+    return normalized if normalized in HARPER_DIALECTS else None
 
 
 def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
-    plugin_language = HARPER_PLUGIN_LANGUAGES.get(bcp47)
+    plugin_language = _harper_plugin_language(bcp47)
     settings: dict[str, Any]
     if plugin_language:
-        settings = {"language": plugin_language}
+        # The plugins know their dialects by locale too ("pt-PT"); one that does not know it uses its default.
+        settings = {"language": plugin_language, "dialect": bcp47}
     else:
         # "language" too, so a switch back from a plugin language reaches English again.
         settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
     if user_config_dir:
         settings["userDictPath"] = str(Path(user_config_dir) / "harper-dictionary.txt")
-    if bcp47 in _lo_spellchecker_tags:
-        settings["linters"] = dict.fromkeys(HARPER_SPELL_LINTERS, False)
+    linters = [_SPELL_LINTER]
+    if plugin_language:
+        # Plugins name the rule after the language in English: "Portuguese (Brazil)" -> "PortugueseSpellCheck".
+        english_name = grammar_english_name_for_bcp47(normalize_detected_bcp47(plugin_language) or "")
+        linters.append(english_name.partition(" ")[0] + _SPELL_LINTER)
+    # Always sent: a plugin keeps a rule turned off until it gets an explicit True.
+    settings["linters"] = dict.fromkeys(linters, bcp47 not in _lo_spellchecker_tags)
     return {"harper-ls": settings}
 
 
@@ -190,7 +220,8 @@ def refresh_lo_spellchecker_tags(ctx: Any) -> frozenset[str]:
 
             lsm = ctx.ServiceManager.createInstanceWithContext("com.sun.star.linguistic2.LinguServiceManager", ctx)
             tags = set()
-            for tag, loc in zip(HARPER_LOCALE_TAGS, uno_locales_for_tags(HARPER_LOCALE_TAGS)):
+            locale_tags = harper_locale_tags(ctx)
+            for tag, loc in zip(locale_tags, uno_locales_for_tags(locale_tags)):
                 services = lsm.getConfiguredServices("com.sun.star.linguistic2.SpellChecker", loc)
                 if any(not str(name).startswith("org.extension.libreharper.") for name in services or ()):
                     tags.add(tag)
@@ -575,9 +606,10 @@ class HarperRuntime:
         The long budget is limited to ``_PLUGIN_FIRST_LINT_ATTEMPTS`` lints per language, so a
         harper-ls that cannot load the plugin at all does not hold every later dialog check.
         """
-        if bcp47 not in HARPER_PLUGIN_LANGUAGES or bcp47 in self.plugin_loaded:
+        language = _harper_plugin_language(bcp47)
+        if language is None or language in self.plugin_loaded:
             return _DIALOG_LINT_BUDGET_SEC
-        if self.plugin_first_lints.get(bcp47, 0) >= _PLUGIN_FIRST_LINT_ATTEMPTS:
+        if self.plugin_first_lints.get(language, 0) >= _PLUGIN_FIRST_LINT_ATTEMPTS:
             return _DIALOG_LINT_BUDGET_SEC
         return _PLUGIN_FIRST_LINT_BUDGET_SEC
 
@@ -609,9 +641,11 @@ class HarperRuntime:
                 return None, f"state_{self.state.value}"
             self.state = HarperRuntimeState.READY
             self.linting_client = client
-            first_plugin_lint = bcp47 in HARPER_PLUGIN_LANGUAGES and bcp47 not in self.plugin_loaded
-            if first_plugin_lint:
-                self.plugin_first_lints[bcp47] = self.plugin_first_lints.get(bcp47, 0) + 1
+            new_plugin = _harper_plugin_language(bcp47)
+            if new_plugin in self.plugin_loaded:
+                new_plugin = None
+            if new_plugin:
+                self.plugin_first_lints[new_plugin] = self.plugin_first_lints.get(new_plugin, 0) + 1
             try:
                 res = self._lint_with_client(
                     client,
@@ -620,8 +654,8 @@ class HarperRuntime:
                     deadline=deadline,
                     cancel_event=cancel_event,
                 )
-                if first_plugin_lint:
-                    self.plugin_loaded.add(bcp47)
+                if new_plugin:
+                    self.plugin_loaded.add(new_plugin)
                 return res, None
             finally:
                 self.linting_client = None

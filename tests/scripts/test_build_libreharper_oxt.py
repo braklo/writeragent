@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from plugin.version import EXTENSION_VERSION
-from plugin.writer.locale.harper import HARPER_LOCALE_TAGS
+from plugin.writer.locale.harper import HARPER_DIALECTS
 from plugin.writer.locale.harper_proofreader import (
     IMPLEMENTATION_NAME,
 )
@@ -121,7 +121,7 @@ def test_linguistic_libreharper_grammar_xcu_locales_match_tags() -> None:
     assert locales_prop is not None
     val_el = next(c for c in locales_prop if _local_tag(c) == "value")
     values = [x.strip() for x in (val_el.text or "").split() if x.strip()]
-    assert values == list(HARPER_LOCALE_TAGS)
+    assert values == list(HARPER_DIALECTS)
 
 
 def test_libreharper_bundle_excludes_chatpanel_ui() -> None:
