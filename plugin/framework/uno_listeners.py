@@ -93,6 +93,9 @@ if TYPE_CHECKING:
     class _XModifyListenerParent:
         pass
 
+    class _XSelectionChangeListenerParent:
+        pass
+
     class _XCloseListenerParent:
         pass
 
@@ -130,6 +133,7 @@ else:
         )
         from com.sun.star.frame import XTerminateListener as _XTerminateListenerParent
         from com.sun.star.frame import XStatusListener as _XStatusListenerParent
+        from com.sun.star.view import XSelectionChangeListener as _XSelectionChangeListenerParent
 
         _BaseParent = unohelper.Base
         HAVE_UNO = True
@@ -151,6 +155,7 @@ else:
         _XMouseClickHandlerParent = type("_DummyMouseClickHandler", (), {})
         _XTopWindowListenerParent = type("_DummyTopWindowListener", (), {})
         _XModifyListenerParent = type("_DummyModifyListener", (), {})
+        _XSelectionChangeListenerParent = type("_DummySelectionChangeListener", (), {})
         _XCloseListenerParent = type("_DummyCloseListener", (), {})
         _XTerminateListenerParent = type("_DummyTerminateListener", (), {})
         _XStatusListenerParent = type("_DummyStatusListener", (), {})
@@ -585,6 +590,17 @@ class BaseModifyListener(BaseListener, _XModifyListenerParent):
         self.on_modified(aEvent)
 
     def on_modified(self, aEvent: Any) -> None:
+        pass
+
+
+class BaseSelectionChangeListener(BaseListener, _XSelectionChangeListenerParent):
+    """Base listener for cursor and selection changes in a view (XSelectionChangeListener)."""
+
+    @_catch_and_log
+    def selectionChanged(self, aEvent: Any) -> None:  # noqa: N802, N803 -- UNO signature
+        self.on_selection_changed(aEvent)
+
+    def on_selection_changed(self, aEvent: Any) -> None:
         pass
 
 

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "LanguageSettings" is LibreOffice's own group. The Id is the extension id, so the Extension
+     Manager offers the page under its Options button too. The file is next to the page because
+     %origin% is the folder of this file. -->
+<oor:component-data oor:name="OptionsDialog" oor:package="org.openoffice.Office"
+        xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <node oor:name="Nodes">
+        <node oor:name="LanguageSettings" oor:op="fuse">
+            <node oor:name="Leaves">
+                <node oor:name="org.extension.libreharper" oor:op="fuse">
+                    <prop oor:name="Id">
+                        <value>org.extension.libreharper</value>
+                    </prop>
+                    <prop oor:name="Label">
+                        <value xml:lang="en-US">LibreHarper</value>
+                    </prop>
+                    <prop oor:name="OptionsPage">
+                        <value>%origin%/HarperOptionsPage.xdl</value>
+                    </prop>
+                    <prop oor:name="EventHandlerService">
+                        <value>org.extension.libreharper.HarperOptionsHandler</value>
+                    </prop>
+                </node>
+            </node>
+        </node>
+    </node>
+</oor:component-data>

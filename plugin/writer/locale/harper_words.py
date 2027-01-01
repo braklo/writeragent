@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -52,6 +53,10 @@ class WordAnswer:
 _CORRECT = WordAnswer(True)
 
 Lint = Callable[[str, str], "dict[str, Any] | None"]
+
+# The spell checkers LibreOffice holds, so that the options page can have the words checked again.
+# Kept here because LibreOffice loads harper_spellchecker.py itself, apart from sys.modules.
+live_spellcheckers: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
 def checkable(word: str) -> str | None:

@@ -29,6 +29,7 @@ from plugin.framework.uno_context import set_package_extension_id
 from plugin.framework.uno_listeners import BaseCloseListener, BaseWindowListener, CallbackListener
 from plugin.framework.worker_pool import run_in_background
 from plugin.writer.locale import harper
+from plugin.writer.locale.harper_badge import LanguageBadge
 from plugin.writer.locale.harper_document_text import TextParagraph, iter_unproofread_paragraphs
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ _SENTENCE_START_RULES = ("SentenceCapitalization", "SentenceStart")
 _SENTENCE_END = re.compile(r"[.!?…][\"'“”’»)\]]*\s*$")
 
 _BUTTONS = ("check", "fix", "ignore_once", "ignore_all")
-CONTROL_NAMES = (*_BUTTONS, "status", "findings", "detail", "suggestions")
+CONTROL_NAMES = (*_BUTTONS, "language", "status", "findings", "detail", "suggestions")
 _MARGIN = 6
 _POS_SIZE_FLAGS = 15  # com.sun.star.awt.PosSize.POSSIZE
 
@@ -209,13 +210,14 @@ def panel_layout(width: int, height: int, row: int) -> dict[str, tuple[int, int,
     """Control rectangles for a panel of the given size; *row* is the height of a button."""
     full = max(row, width - 2 * _MARGIN)
     status_height = 2 * row  # three lines of text
-    fixed = 5 * row + status_height + 9 * _MARGIN  # the five rows below, the status, and the gaps
+    fixed = 6 * row + status_height + 10 * _MARGIN  # the six rows below, the status, and the gaps
     flexible = max(2 * row, height - fixed)
     findings_height = flexible * 3 // 5
 
     rects: dict[str, tuple[int, int, int, int]] = {}
     y = _MARGIN
     for name, control_height in (
+        ("language", row),
         ("check", row),
         ("status", status_height),
         ("findings", findings_height),
@@ -276,9 +278,11 @@ class HarperPanel:
         self._show_finding(None)
         self._set_detail(_("Checks text that LibreOffice does not check while you type: slides, drawings, cells, text frames and comments."))
         window.addWindowListener(_PanelWindowListener(self))
+        self._badge = LanguageBadge(ctx, frame, self._set_language)
         self.relayout()
 
     def dispose(self) -> None:
+        self._badge.dispose()
         if self._check is not None:
             self._check.cancel()
         self._check = None
@@ -289,6 +293,8 @@ class HarperPanel:
         size = self._window.getPosSize()
         for name, rect in panel_layout(size.Width, size.Height, self._row).items():
             self._controls[name].setPosSize(*rect, _POS_SIZE_FLAGS)
+        # The frame may have no document yet when the sidebar creates the panel.
+        best_effort(self._badge.attach, "harper panel: the language badge has no document")
 
     def toggle_check(self) -> None:
         if self._check is not None:
@@ -421,6 +427,9 @@ class HarperPanel:
 
     def _set_status(self, text: str) -> None:
         set_control_text(self._controls["status"], text)
+
+    def _set_language(self, text: str) -> None:
+        set_control_text(self._controls["language"], text)
 
     def _set_detail(self, text: str) -> None:
         set_control_text(self._controls["detail"], text)

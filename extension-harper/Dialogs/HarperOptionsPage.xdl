@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dlg:window PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "dialog.dtd">
+<!-- The texts come from plugin/writer/locale/harper_options.py. -->
+<dlg:window xmlns:dlg="http://openoffice.org/2000/dialog" xmlns:script="http://openoffice.org/2000/script"
+  dlg:id="HarperOptionsPage" dlg:left="0" dlg:top="0" dlg:width="260" dlg:height="185"
+  dlg:closeable="true" dlg:moveable="true" dlg:withtitlebar="false">
+  <dlg:bulletinboard>
+   <dlg:fixedline dlg:id="language_line" dlg:left="5" dlg:top="5" dlg:width="250" dlg:height="10" dlg:value=""/>
+   <dlg:radiogroup>
+    <dlg:radio dlg:id="libreoffice" dlg:left="10" dlg:top="19" dlg:width="245" dlg:height="11" dlg:tab-index="0" dlg:value=""/>
+    <dlg:radio dlg:id="automatic" dlg:left="10" dlg:top="56" dlg:width="245" dlg:height="11" dlg:tab-index="1" dlg:value=""/>
+   </dlg:radiogroup>
+   <dlg:text dlg:id="document_language" dlg:left="21" dlg:top="32" dlg:width="234" dlg:height="20" dlg:multiline="true" dlg:value=""/>
+   <dlg:text dlg:id="automatic_note" dlg:left="21" dlg:top="69" dlg:width="234" dlg:height="20" dlg:multiline="true" dlg:value=""/>
+   <dlg:fixedline dlg:id="installed_line" dlg:left="5" dlg:top="97" dlg:width="250" dlg:height="10" dlg:value=""/>
+   <dlg:text dlg:id="installed" dlg:left="10" dlg:top="111" dlg:width="245" dlg:height="30" dlg:multiline="true" dlg:value=""/>
+  </dlg:bulletinboard>
+</dlg:window>

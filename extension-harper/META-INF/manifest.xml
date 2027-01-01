@@ -6,7 +6,9 @@
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_proofreader.py" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_panel_factory.py" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_spellchecker.py" />
+	<manifest:file-entry manifest:media-type="application/vnd.sun.star.uno-component;type=Python" manifest:full-path="plugin/writer/locale/harper_options.py" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/LinguisticLibreHarperGrammar.xcu" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/UI/LibreHarperFactories.xcu" />
 	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="registry/org/openoffice/Office/UI/LibreHarperSidebar.xcu" />
+	<manifest:file-entry manifest:media-type="application/vnd.sun.star.configuration-data" manifest:full-path="Dialogs/OptionsDialog.xcu" />
 </manifest:manifest>

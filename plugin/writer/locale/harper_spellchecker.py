@@ -34,7 +34,7 @@ from plugin.framework.constants import EXTENSION_ID_LIBREHARPER
 from plugin.framework.queue_executor import main
 from plugin.writer.locale import harper
 from plugin.writer.locale.grammar_proofread_locale import uno_locales_for_tags
-from plugin.writer.locale.harper_words import WordAnswer, WordChecker
+from plugin.writer.locale.harper_words import WordAnswer, WordChecker, live_spellcheckers
 
 try:
     from com.sun.star.lang import XServiceDisplayName, XServiceInfo
@@ -53,6 +53,8 @@ SERVICE_NAME = "com.sun.star.linguistic2.SpellChecker"
 SERVICE_DISPLAY_NAME = "LibreHarper"
 # com.sun.star.linguistic2.LinguServiceEventFlags.SPELL_CORRECT_WORDS_AGAIN
 _SPELL_CORRECT_WORDS_AGAIN = 1
+# … and SPELL_WRONG_WORDS_AGAIN
+_SPELL_WRONG_WORDS_AGAIN = 2
 # com.sun.star.linguistic2.SpellFailure.SPELLING_ERROR
 _SPELLING_ERROR = 4
 
@@ -89,6 +91,7 @@ class HarperSpellChecker(*_BASES):  # type: ignore[misc]
         self._locales: tuple[Any, ...] | None = None
         self._user_config_dir = ""
         self._words = WordChecker(self._lint, on_late_wrong=self._ask_again)
+        live_spellcheckers.add(self)
 
     def _lint(self, text: str, bcp47: str) -> dict[str, Any] | None:
         return harper.harper_lint_words(text, self._user_config_dir, bcp47)
@@ -159,14 +162,19 @@ class HarperSpellChecker(*_BASES):  # type: ignore[misc]
 
     def _ask_again(self) -> None:
         """Harper found a word wrong after LibreOffice was told it is correct."""
-        main.post(self._broadcast_correct_words_again)
+        main.post(self._broadcast, _SPELL_CORRECT_WORDS_AGAIN)
 
-    def _broadcast_correct_words_again(self) -> None:
+    def check_again(self) -> None:
+        """Forget every answer and have LibreOffice ask again. Main thread only."""
+        self._words.clear()
+        self._broadcast(_SPELL_CORRECT_WORDS_AGAIN | _SPELL_WRONG_WORDS_AGAIN)
+
+    def _broadcast(self, what: int) -> None:
         import uno
 
         event = uno.createUnoStruct("com.sun.star.linguistic2.LinguServiceEvent")
         event.Source = self
-        event.nEvent = _SPELL_CORRECT_WORDS_AGAIN
+        event.nEvent = what
         for listener in list(self._listeners):
             try:
                 listener.processLinguServiceEvent(event)

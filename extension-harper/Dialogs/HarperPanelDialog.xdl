@@ -5,6 +5,7 @@
   dlg:id="HarperPanelDialog" dlg:left="0" dlg:top="0" dlg:width="120" dlg:height="220"
   dlg:closeable="false" dlg:moveable="false" dlg:resizeable="false" dlg:withtitlebar="false" dlg:title="">
   <dlg:bulletinboard>
+   <dlg:text dlg:id="language" dlg:left="4" dlg:top="4" dlg:width="112" dlg:height="14" dlg:value=""/>
    <dlg:button dlg:id="check" dlg:left="4" dlg:top="4" dlg:width="112" dlg:height="14" dlg:tab-index="0"/>
    <dlg:text dlg:id="status" dlg:left="4" dlg:top="22" dlg:width="112" dlg:height="18" dlg:multiline="true" dlg:value=""/>
    <dlg:menulist dlg:id="findings" dlg:left="4" dlg:top="44" dlg:width="112" dlg:height="60" dlg:tab-index="1"/>

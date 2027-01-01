@@ -16,3 +16,15 @@ config:
       - value: "harper"
         label: "Harper"
     inline: true
+
+  harper_language:
+    type: string
+    default: "libreoffice"
+    widget: select
+    label: Language of the check
+    helper: "LibreOffice = the language set for the text. Automatic = Harper recognizes the language of each sentence."
+    options:
+      - value: "libreoffice"
+        label: "Language set in LibreOffice"
+      - value: "auto"
+        label: "Recognize the language automatically"

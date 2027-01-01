@@ -98,6 +98,16 @@ def dump_l1_sentence_cache() -> None:
         grammar_registry.sentence_cache.clear()
 
 
+def recheck_open_documents() -> None:
+    """Forget the results of every open document and ask Writer to walk them again. Keeps ignored rules."""
+    dump_l1_sentence_cache()
+    with grammar_registry.lock:
+        documents = list(grammar_registry.doc_persistence_instances.values())
+    for document in documents:
+        document.clear()
+    grammar_registry.broadcast_proofread_again()
+
+
 def recheck_active_document_grammar(ctx: Any) -> None:
     """Dump caches for the active document and ask Writer to walk it again."""
     dump_l1_sentence_cache()

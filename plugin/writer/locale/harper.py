@@ -45,6 +45,7 @@ from plugin.writer.locale import grammar_settings
 from plugin.writer.locale.grammar_obs import get_grammar_status, grammar_obs
 from plugin.writer.locale.grammar_persistence import grammar_registry
 from plugin.writer.locale.harper_binary import emit_progress, get_harper_binary
+from plugin.writer.locale.harper_language import AUTOMATIC, recognizes_language
 from plugin.framework.grammar_rule_ids import HARPER_RULE_PREFIX, make_rule_identifier, normalize_detected_bcp47
 
 log = logging.getLogger("writeragent.grammar")
@@ -137,6 +138,13 @@ def _harper_plugin_language(bcp47: str) -> str | None:
     return language if language != "en" else None
 
 
+def _plugins_to_load(bcp47: str) -> str | None:
+    """What the first lint of ``bcp47`` makes harper-ls load: a plugin, or all of them to recognize the language."""
+    if recognizes_language() and harper_installed_plugins():
+        return AUTOMATIC
+    return _harper_plugin_language(bcp47)
+
+
 def harper_locale_tags(ctx: Any) -> tuple[str, ...]:
     """The locales this harper-ls can check: English, and every country of the installed plugins.
 
@@ -190,6 +198,9 @@ def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
     else:
         # "language" too, so a switch back from a plugin language reaches English again.
         settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
+    if recognizes_language():
+        settings["fallbackLanguage"] = settings["language"]
+        settings["language"] = AUTOMATIC
     if user_config_dir:
         settings["userDictPath"] = str(Path(user_config_dir) / "harper-dictionary.txt")
     return {"harper-ls": settings}
@@ -221,6 +232,9 @@ def refresh_lo_spellchecker_tags(ctx: Any) -> frozenset[str]:
             log.warning("[harper] spell checker lookup failed, keeping %s: %s", sorted(_lo_spellchecker_tags), e)
         return _lo_spellchecker_tags
 
+
+# harper-ls command that tells the language of each part of an open document.
+_LANGUAGES_COMMAND = "HarperDocumentLanguages"
 
 _HARPER_FAIL_COOLDOWN_SEC = 30.0
 _MAX_LINT_FAILURES = 3
@@ -595,7 +609,7 @@ class HarperRuntime:
         The long budget is limited to ``_PLUGIN_FIRST_LINT_ATTEMPTS`` lints per language, so a
         harper-ls that cannot load the plugin at all does not hold every later dialog check.
         """
-        language = _harper_plugin_language(bcp47)
+        language = _plugins_to_load(bcp47)
         if language is None or language in self.plugin_loaded:
             return _DIALOG_LINT_BUDGET_SEC
         if self.plugin_first_lints.get(language, 0) >= _PLUGIN_FIRST_LINT_ATTEMPTS:
@@ -630,7 +644,7 @@ class HarperRuntime:
                 return None, f"state_{self.state.value}"
             self.state = HarperRuntimeState.READY
             self.linting_client = client
-            new_plugin = _harper_plugin_language(bcp47)
+            new_plugin = _plugins_to_load(bcp47)
             if new_plugin in self.plugin_loaded:
                 new_plugin = None
             if new_plugin:
@@ -750,6 +764,7 @@ class HarperLSClient:
         self.stdout_queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self.stdout_thread: threading.Thread | None = None
         self._lint_cancel = None
+        self._commands: frozenset[str] = frozenset()
         self._initialize()
 
     def _join_stdout_thread(self, thread: threading.Thread | None) -> None:
@@ -804,7 +819,7 @@ class HarperLSClient:
 
             deadline = time.monotonic() + _INIT_BUDGET_SEC
             emit_progress(self.heartbeat_fn, _("Initializing Harper LSP…"))
-            self._send_request(
+            answer = self._send_request(
                 "initialize",
                 {
                     "processId": os.getpid(),
@@ -821,6 +836,8 @@ class HarperLSClient:
                 },
                 deadline=deadline,
             )
+            capabilities = (answer.get("result") or {}).get("capabilities") or {}
+            self._commands = frozenset((capabilities.get("executeCommandProvider") or {}).get("commands") or ())
             self._write(_lsp_notification("initialized", {}))
         except Exception as e:
             self.close()
@@ -913,11 +930,15 @@ class HarperLSClient:
         # document, without a version and before it has relinted the new text. Close the
         # document and lint the next text under a new URI, so that publish cannot be taken
         # for the result of the next lint.
+        self._close_document()
+        self._write(_lsp_notification("workspace/didChangeConfiguration", {"settings": self._lsp_settings}))
+
+    def _close_document(self) -> None:
+        """Close the document on the server; the next text gets a new URI."""
         if self._doc_opened:
             self._write(_lsp_notification("textDocument/didClose", {"textDocument": {"uri": self.uri}}))
             self._doc_opened = False
             self.uri = f"file:///tmp/writeragent_harper_lint_{time.time_ns()}.txt"
-        self._write(_lsp_notification("workspace/didChangeConfiguration", {"settings": self._lsp_settings}))
 
     def _collect_diagnostics(self, version: int, deadline: float) -> list[Any]:
         """Wait for ``publishDiagnostics`` for this document version.
@@ -984,12 +1005,8 @@ class HarperLSClient:
                 self._initialize()
 
             self._apply_bcp47(bcp47)
-            self._doc_version += 1
-            version = self._doc_version
-
             try:
-                self._sync_document(text, version)
-                diagnostics = self._collect_diagnostics(version, deadline)
+                diagnostics = self._check_document(text, deadline)
                 results: list[Any] = [{"diagnostic": diag, "suggestions": []} for diag in diagnostics]
                 try:
                     for item in results:
@@ -1003,6 +1020,41 @@ class HarperLSClient:
                 raise
         finally:
             self._lint_cancel = previous_cancel
+
+    def _check_document(self, text: str, deadline: float) -> list[Any]:
+        """Send *text* and wait for its diagnostics. The language is already applied."""
+        if self._lsp_settings["harper-ls"]["language"] == AUTOMATIC:
+            # A document remembers its language, and short text would follow the text checked before it.
+            self._close_document()
+        self._doc_version += 1
+        self._sync_document(text, self._doc_version)
+        return self._collect_diagnostics(self._doc_version, deadline)
+
+    def languages(self, text: str, bcp47: str, *, deadline: float) -> list[tuple[int, int, str | None]] | None:
+        """The language of each part of *text*: (start, end, ISO 639 code), None for a language without a plugin.
+
+        None when this harper-ls does not tell. One call at a time, like ``lint``.
+        """
+        if not self.is_alive():
+            self._initialize()
+        if _LANGUAGES_COMMAND not in self._commands:
+            return None
+        try:
+            self._apply_bcp47(bcp47)
+            # harper-ls answers for the text it has checked last, so its diagnostics come first.
+            self._check_document(text, deadline)
+            answer = self._send_request("workspace/executeCommand", {"command": _LANGUAGES_COMMAND, "arguments": [self.uri]}, deadline=deadline)
+        except Exception:
+            self.close()
+            raise
+        parts = answer.get("result")
+        if not isinstance(parts, list):
+            return None
+        out = []
+        for part in parts:
+            start, end = part["range"]["start"], part["range"]["end"]
+            out.append((lsp_range_to_offset(text, start["line"], start["character"]), lsp_range_to_offset(text, end["line"], end["character"]), part["language"]))
+        return out
 
     def close(self) -> None:
         """Tear down harper-ls without blocking on stuck pipes or the reader.
@@ -1197,6 +1249,21 @@ def _without_spelling(res: dict[str, Any], bcp47: str) -> dict[str, Any]:
     if bcp47 not in _lo_spellchecker_tags:
         return res
     return {**res, "errors": [e for e in res["errors"] if not e["type"].endswith(SPELL_RULE_SUFFIX)]}
+
+
+def harper_languages(text: str, bcp47: str) -> list[tuple[int, int, str | None]] | None:
+    """The languages harper-ls recognizes in *text*, on the calling worker thread. None when it cannot tell now."""
+    deadline = time.monotonic() + _LINT_BUDGET_SEC
+    if not runtime.lock.acquire(timeout=_LINT_BUDGET_SEC):
+        return None
+    try:
+        client = next((c for c in runtime.clients.values() if c.is_alive()), None)
+        return client.languages(text, bcp47, deadline=deadline) if client is not None else None
+    except Exception:
+        log.exception("[harper] language query failed")
+        return None
+    finally:
+        runtime.lock.release()
 
 
 def harper_lint_words(text: str, user_config_dir: str, bcp47: str) -> dict[str, Any] | None:

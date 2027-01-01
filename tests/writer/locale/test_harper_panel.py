@@ -317,8 +317,10 @@ def test_the_panel_lets_go_of_a_closing_document(panel: HarperPanel) -> None:
     doc = panel._doc
     panel.toggle_check()
     check: Any = panel._check
-    doc.addCloseListener.assert_called_once()  # one listener, however many checks
-    doc.addCloseListener.call_args.args[0].notifyClosing(None)
+    listeners = [call.args[0] for call in doc.addCloseListener.call_args_list]
+    assert len(listeners) == 2  # one of the panel, however many checks, and one of the language badge
+    for listener in listeners:
+        listener.notifyClosing(None)
     check.cancel.assert_called_once()
     assert (panel._doc, panel._check, panel._findings) == (None, None, [])
 
