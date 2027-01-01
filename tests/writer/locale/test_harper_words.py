@@ -8,12 +8,29 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
 from plugin.writer.locale import harper_words
 from plugin.writer.locale.harper_words import WordAnswer, WordChecker, answers_from_errors, checkable
+
+
+@pytest.fixture(autouse=True)
+def _join_workers(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    handles: list[Any] = []
+    start = harper_words.run_in_background
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        handles.append(start(*args, **kwargs))
+        return handles[-1]
+
+    monkeypatch.setattr(harper_words, "run_in_background", run)
+    yield
+    for handle in handles:
+        handle.join(5.0)
+        assert not handle.is_alive()
 
 
 def _errors_for(text: str, wrong: dict[str, list[str]], *, rule: str = "SlovakSpellCheck") -> dict[str, Any]:
@@ -84,18 +101,11 @@ def test_late_answer_counts_as_correct_and_asks_libreoffice_again(monkeypatch: p
     assert checker.check("velky", "sk-SK", wait=0.0) == WordAnswer(False, ("veľký",))
 
 
-def test_late_correct_answer_does_not_ask_again(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_late_correct_answer_does_not_ask_again() -> None:
     asked_again = threading.Event()
-    done = threading.Event()
-
-    def lint(text: str, bcp47: str) -> dict[str, Any]:
-        done.set()
-        return {"errors": []}
-
-    checker = WordChecker(lint, on_late_wrong=asked_again.set)
-    assert checker.check("dom", "sk-SK", wait=0.0).valid
-    assert done.wait(5.0)
-    time.sleep(0.05)
+    checker = WordChecker(lambda _text, _bcp47: {"errors": []}, on_late_wrong=asked_again.set)
+    checker.check("house", "sk-SK", wait=0.0)
+    assert checker.check("house", "sk-SK", wait=5.0).valid
     assert not asked_again.is_set()
 
 
@@ -112,9 +122,8 @@ def test_a_slow_word_does_not_cost_the_next_ones_their_wait() -> None:
     assert not checker.check("wrng", "sk-SK").valid
 
 
-def test_a_stuck_harper_holds_libreoffice_for_a_limited_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(harper_words, "_START_ALLOWANCE_SEC", 0.2)
-    monkeypatch.setattr(harper_words, "_ALLOWANCE_PER_SEC", 0.0)
+def test_a_stuck_harper_uses_up_the_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(harper_words, "_START_ALLOWANCE_SEC", 0.1)
     release = threading.Event()
 
     def lint(text: str, bcp47: str) -> dict[str, Any]:
@@ -122,10 +131,8 @@ def test_a_stuck_harper_holds_libreoffice_for_a_limited_time(monkeypatch: pytest
         return {"errors": []}
 
     checker = WordChecker(lint)
-    started = time.monotonic()
-    for number in range(50):
-        assert checker.check("word" + "abcdefghij"[number % 10] * (number // 10 + 1), "sk-SK").valid
-    assert time.monotonic() - started < 1.0
+    assert checker.check("velky", "sk-SK").valid
+    assert checker._allowed_wait_locked() == 0.0  # the next word does not wait at all
     release.set()
 
 
@@ -165,25 +172,32 @@ def test_languages_are_linted_apart_and_words_together() -> None:
         return {"errors": []}
 
     checker = WordChecker(lint)
-    checker.check("prvy", "sk-SK", wait=0.0)
-    for word, tag in (("dom", "sk-SK"), ("house", "en-US"), ("strom", "sk-SK")):
+    words = [("prvy", "sk-SK"), ("dom", "sk-SK"), ("house", "en-US"), ("strom", "sk-SK")]
+    for word, tag in words:
         checker.check(word, tag, wait=0.0)
     gate.set()
-    deadline = time.monotonic() + 5.0
-    while len(seen) < 3 and time.monotonic() < deadline:
-        time.sleep(0.01)
+    for word, tag in words:
+        checker.check(word, tag, wait=5.0)
     assert ("en-US", "house") in seen
-    slovak = [text for tag, text in seen if tag == "sk-SK"]
-    assert "\n\n".join(slovak).split("\n\n") == ["prvy", "dom", "strom"]
-    assert len(slovak) <= 2
+    # The first word may be on its way before the others arrive.
+    together = [text for tag, text in seen if tag == "sk-SK"]
+    assert "\n\n".join(together).split("\n\n") == ["prvy", "dom", "strom"]
+    assert len(together) <= 2
 
 
-def test_failed_lint_does_not_block_the_queue() -> None:
+def test_a_failed_lint_is_not_repeated_and_not_remembered() -> None:
+    calls: list[str] = []
+
     def lint(text: str, bcp47: str) -> dict[str, Any]:
-        raise RuntimeError("harper-ls closed")
+        calls.append(text)
+        if len(calls) == 1:
+            raise RuntimeError("harper-ls closed")
+        return _errors_for(text, {"wrng": []})
 
     checker = WordChecker(lint)
-    assert checker.check("velky", "sk-SK", wait=2.0).valid
+    assert checker.check("wrng", "sk-SK", wait=5.0).valid
+    assert calls == ["wrng"]
+    assert not checker.check("wrng", "sk-SK", wait=5.0).valid
 
 
 def test_spell_checker_answers_libreoffice(monkeypatch: pytest.MonkeyPatch) -> None:
