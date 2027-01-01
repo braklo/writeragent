@@ -145,27 +145,6 @@ def test_harper_lsp_settings_plugin_languages() -> None:
         assert (settings["language"], settings["dialect"]) == (language, bcp47)
 
 
-@pytest.mark.parametrize(
-    ("bcp47", "linter"),
-    [
-        ("sk-SK", "SlovakSpellCheck"),
-        ("nl-BE", "DutchSpellCheck"),
-        ("fr-CA", "FrenchSpellCheck"),
-        ("es-MX", "SpanishSpellCheck"),
-        ("it-CH", "ItalianSpellCheck"),
-        ("pt-PT", "PortugueseSpellCheck"),
-        ("uk-UA", "UkrainianSpellCheck"),
-        ("de-AT", "GermanSpellCheck"),
-    ],
-)
-def test_spell_linter_of_a_plugin_language(monkeypatch: pytest.MonkeyPatch, bcp47: str, linter: str) -> None:
-    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset({bcp47}))
-    assert _harper_lsp_settings(bcp47, "")["harper-ls"]["linters"] == {"SpellCheck": False, linter: False}
-    # Explicitly on again: a plugin keeps a rule off when the setting is only left out.
-    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
-    assert _harper_lsp_settings(bcp47, "")["harper-ls"]["linters"] == {"SpellCheck": True, linter: True}
-
-
 def _locale_data_ctx(*tags: str) -> Any:
     """ctx whose LocaleData2 knows ``tags``."""
     ctx = MagicMock()
@@ -245,32 +224,19 @@ def _fake_locales(tags: Any) -> tuple[Any, ...]:
     return tuple(SimpleNamespace(Language=t.split("-")[0], Country=t.split("-")[1], Variant="") for t in tags)
 
 
-def test_harper_spelling_off_where_libreoffice_has_a_spell_checker(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hunspell on for sk-SK: Harper checks grammar only there; en-US without it keeps Harper spelling."""
+def test_proofreader_leaves_spelling_to_a_libreoffice_spell_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hunspell for sk-SK, LibreHarper's own spell checker for en-GB: the proofreader drops the spelling findings there."""
     monkeypatch.setattr(harper_module, "harper_installed_plugins", lambda: frozenset({"sk"}))
     monkeypatch.setattr(harper_module, "_lo_spellchecker_checked_at", None)
     monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
     monkeypatch.setattr("plugin.writer.locale.grammar_proofread_locale.uno_locales_for_tags", _fake_locales)
     ctx = _fake_lingu_ctx({"sk-SK": ("org.openoffice.lingu.MySpellSpellChecker",), "en-GB": ("org.extension.libreharper.comp.pyuno.HarperSpellChecker",)})
-    assert harper_module.refresh_lo_spellchecker_tags(ctx) == frozenset({"sk-SK"})
-    assert _harper_lsp_settings("sk-SK", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": False, "SlovakSpellCheck": False}
-    assert _harper_lsp_settings("en-US", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": True}
-    assert _harper_lsp_settings("en-GB", "/tmp")["harper-ls"]["linters"] == {"SpellCheck": True}  # our own spell checker does not count
-
-
-def test_spell_checker_change_reconfigures_harper_ls(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Turning Hunspell on for the current language must reach harper-ls although the language is the same."""
-    monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset())
-    with patch.object(HarperLSClient, "_initialize", lambda self: None):
-        client = HarperLSClient("/bin/harper-ls", bcp47="sk-SK")
-    sent: list[dict[str, Any]] = []
-    with patch.object(client, "_write", sent.append):
-        client._apply_bcp47("sk-SK")
-        assert sent == []
-        monkeypatch.setattr(harper_module, "_lo_spellchecker_tags", frozenset({"sk-SK"}))
-        client._apply_bcp47("sk-SK")
-    assert sent[-1]["method"] == "workspace/didChangeConfiguration"
-    assert sent[-1]["params"]["settings"]["harper-ls"]["linters"]["SlovakSpellCheck"] is False
+    assert harper_module.refresh_lo_spellchecker_tags(ctx) == frozenset({"sk-SK", "en-GB"})
+    res = {"errors": [{"type": "SlovakSpellCheck"}, {"type": "SpellCheck"}, {"type": "SlovakVocalization"}]}
+    grammar_only = {"errors": [{"type": "SlovakVocalization"}]}
+    assert harper_module._without_spelling(res, "sk-SK") == grammar_only
+    assert harper_module._without_spelling(res, "en-GB") == grammar_only
+    assert harper_module._without_spelling(res, "en-US") == res  # no spell checker: Harper's spelling is the only one
 
 
 def test_spell_checker_lookup_error_keeps_previous_answer(monkeypatch: pytest.MonkeyPatch) -> None:

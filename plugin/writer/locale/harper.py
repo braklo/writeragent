@@ -45,7 +45,7 @@ from plugin.writer.locale import grammar_settings
 from plugin.writer.locale.grammar_obs import get_grammar_status, grammar_obs
 from plugin.writer.locale.grammar_persistence import grammar_registry
 from plugin.writer.locale.harper_binary import emit_progress, get_harper_binary
-from plugin.framework.grammar_rule_ids import HARPER_RULE_PREFIX, grammar_english_name_for_bcp47, make_rule_identifier, normalize_detected_bcp47
+from plugin.framework.grammar_rule_ids import HARPER_RULE_PREFIX, make_rule_identifier, normalize_detected_bcp47
 
 log = logging.getLogger("writeragent.grammar")
 
@@ -100,10 +100,10 @@ HARPER_DIALECTS: dict[str, str] = {
     "en-IN": "Indian",
 }
 
-# Harper's English spelling linter, and the ending of the language plugins' ones ("SlovakSpellCheck").
-# Turned off for a locale whose spelling LibreOffice gives to its own spell checker (Hunspell), so
-# Writer does not underline a misspelling twice; Harper then checks grammar only there.
-_SPELL_LINTER = "SpellCheck"
+# Harper's English spelling rule, and the ending of the language plugins' ones ("SlovakSpellCheck").
+# The proofreader leaves these findings out for a locale that has a spell checker in LibreOffice
+# (Hunspell or harper_spellchecker.py), so Writer does not underline a misspelling twice.
+SPELL_RULE_SUFFIX = "SpellCheck"
 _LO_SPELLCHECKER_TTL_SEC = 10.0
 _lo_spellchecker_lock = threading.Lock()
 _lo_spellchecker_tags: frozenset[str] = frozenset()
@@ -192,21 +192,14 @@ def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
         settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
     if user_config_dir:
         settings["userDictPath"] = str(Path(user_config_dir) / "harper-dictionary.txt")
-    linters = [_SPELL_LINTER]
-    if plugin_language:
-        # Plugins name the rule after the language in English: "Portuguese (Brazil)" -> "PortugueseSpellCheck".
-        english_name = grammar_english_name_for_bcp47(normalize_detected_bcp47(plugin_language) or "")
-        linters.append(english_name.partition(" ")[0] + _SPELL_LINTER)
-    # Always sent: a plugin keeps a rule turned off until it gets an explicit True.
-    settings["linters"] = dict.fromkeys(linters, bcp47 not in _lo_spellchecker_tags)
     return {"harper-ls": settings}
 
 
 def refresh_lo_spellchecker_tags(ctx: Any) -> frozenset[str]:
-    """Harper locales that have another LibreOffice spell checker configured (cached briefly).
+    """Harper locales that have a LibreOffice spell checker configured (cached briefly).
 
     Reads the Linguistic settings (Tools > Options > Language Settings > Writing Aids), so
-    turning Hunspell on or off for a language takes effect within ``_LO_SPELLCHECKER_TTL_SEC``.
+    turning a spell checker on or off for a language takes effect within ``_LO_SPELLCHECKER_TTL_SEC``.
     On error the previous answer stays.
     """
     global _lo_spellchecker_tags, _lo_spellchecker_checked_at
@@ -219,15 +212,11 @@ def refresh_lo_spellchecker_tags(ctx: Any) -> frozenset[str]:
             from plugin.writer.locale.grammar_proofread_locale import uno_locales_for_tags
 
             lsm = ctx.ServiceManager.createInstanceWithContext("com.sun.star.linguistic2.LinguServiceManager", ctx)
-            tags = set()
             locale_tags = harper_locale_tags(ctx)
-            for tag, loc in zip(locale_tags, uno_locales_for_tags(locale_tags)):
-                services = lsm.getConfiguredServices("com.sun.star.linguistic2.SpellChecker", loc)
-                if any(not str(name).startswith("org.extension.libreharper.") for name in services or ()):
-                    tags.add(tag)
-            if frozenset(tags) != _lo_spellchecker_tags:
-                log.info("[harper] LibreOffice spell checker active for %s; Harper spelling off there", sorted(tags))
-            _lo_spellchecker_tags = frozenset(tags)
+            tags = frozenset(tag for tag, loc in zip(locale_tags, uno_locales_for_tags(locale_tags)) if lsm.getConfiguredServices("com.sun.star.linguistic2.SpellChecker", loc))
+            if tags != _lo_spellchecker_tags:
+                log.info("[harper] LibreOffice spell checker active for %s; the proofreader leaves spelling to it", sorted(tags))
+            _lo_spellchecker_tags = tags
         except Exception as e:
             log.warning("[harper] spell checker lookup failed, keeping %s: %s", sorted(_lo_spellchecker_tags), e)
         return _lo_spellchecker_tags
@@ -1109,11 +1098,13 @@ def maybe_start_harper_async(user_config_dir: str) -> bool:
     return harper_ensure_ready_async(user_config_dir, _DEFAULT_BCP47)
 
 
-def harper_try_lint(text: str, user_config_dir: str, bcp47: str, *, ctx: Any) -> dict[str, Any] | None:
+def harper_try_lint(text: str, user_config_dir: str, bcp47: str, *, ctx: Any, spelling: bool = True) -> dict[str, Any] | None:
     """Lint now if harper-ls is already in-process; else kick one ensure and return None.
 
     Never downloads or ``Popen``s on the caller thread (UNO ``doProofreading``).
     A ``None`` return is never silent: failures log ERROR, not-ready walks emit obs.
+    With ``spelling=False`` the spelling findings are left out where LibreOffice has a spell
+    checker for the locale (Hunspell or LibreHarper's own), so a misspelling is not marked twice.
 
     The blocking LSP wait runs on a dedicated worker and the caller uses
     ``wait_while_pumping`` so typing stays alive. Writer runs ``doProofreading`` on a
@@ -1198,6 +1189,36 @@ def harper_try_lint(text: str, user_config_dir: str, bcp47: str, *, ctx: Any) ->
             grammar_obs("harper_try_lint_none", reason=none_reason or "unknown", ensure_submitted=submitted)
         return None
     runtime.failed_lints.pop(text, None)
+    return res if spelling else _without_spelling(res, bcp47)
+
+
+def _without_spelling(res: dict[str, Any], bcp47: str) -> dict[str, Any]:
+    """*res* without the spelling findings where LibreOffice has a spell checker for *bcp47*."""
+    if bcp47 not in _lo_spellchecker_tags:
+        return res
+    return {**res, "errors": [e for e in res["errors"] if not e["type"].endswith(SPELL_RULE_SUFFIX)]}
+
+
+def harper_lint_words(text: str, user_config_dir: str, bcp47: str) -> dict[str, Any] | None:
+    """Lint *text* on the calling worker thread, for the spell checker's word queue.
+
+    None means harper-ls is not running yet (one start is submitted). A lint that fails counts
+    as "no findings", so the queue does not send the same words again and again. No UNO calls
+    here: the main thread may be waiting for this answer with the SolarMutex held.
+    """
+    if not user_config_dir:
+        return {"errors": []}
+    try:
+        res, _reason = runtime.lint_now(text, bcp47=bcp47, deadline=time.monotonic() + _LINT_BUDGET_SEC)
+    except HarperLockTimeoutError:
+        return None
+    except Exception:
+        log.exception("[harper] word lint failed; the words count as correct")
+        runtime.mark_idle()
+        harper_ensure_ready_async(user_config_dir, bcp47)
+        return {"errors": []}
+    if res is None:
+        harper_ensure_ready_async(user_config_dir, bcp47)
     return res
 
 
