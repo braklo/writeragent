@@ -6933,8 +6933,8 @@ msgid "(delete)"
 msgstr "(odstrániť)"
 
 #: plugin/writer/locale/harper_panel.py
-msgid "Checks text that LibreOffice does not check while you type: slides, drawings, cells, text frames and comments."
-msgstr "Kontroluje text, ktorý LibreOffice pri písaní nekontroluje: snímky, kresby, bunky, textové rámce a poznámky."
+msgid "Checks grammar too where LibreOffice checks only spelling: slides, drawings, cells, text frames and comments."
+msgstr "Kontroluje aj gramatiku tam, kde LibreOffice kontroluje len pravopis: snímky, kresby, bunky, textové rámce a poznámky."
 
 #: plugin/writer/locale/harper_panel.py
 msgid "Check"
