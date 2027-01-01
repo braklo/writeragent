@@ -1,6 +1,6 @@
 # LibreHarper sidebar panel
 
-LibreOffice sends text to a grammar checker (`XProofreader`) only from the Writer body, its tables, headers, footers and notes. Slides, drawings, cells, text frames and comments reach a spell checker at most. The panel checks those places with Harper, on demand.
+LibreOffice sends text to a grammar checker (`XProofreader`) only from the Writer body, its tables, headers, footers and notes. Slides, drawings, cells, text frames and comments reach a spell checker at most ([LibreHarper has one](harper-spelling-and-language.md)). The panel checks those places with all of Harper's rules, on demand.
 
 | File | What it does |
 |------|--------------|
