@@ -476,7 +476,7 @@ def _bare_harper_client() -> HarperLSClient:
     client.proc.poll.return_value = None
     client._bcp47 = "en-US"
     client.user_config_dir = ""
-    client._lsp_settings = {}
+    client._lsp_settings = _harper_lsp_settings("en-US", "")
     client.heartbeat_fn = None
     client._doc_opened = True
     client._doc_version = 0
