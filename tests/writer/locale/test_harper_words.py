@@ -70,7 +70,6 @@ def test_a_phrase_is_not_in_the_dictionary() -> None:
 
 
 def test_late_answer_counts_as_correct_and_asks_libreoffice_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(harper_words, "_LATE_PAUSE_SEC", 0.0)
     release = threading.Event()
     asked_again = threading.Event()
 
@@ -100,19 +99,47 @@ def test_late_correct_answer_does_not_ask_again(monkeypatch: pytest.MonkeyPatch)
     assert not asked_again.is_set()
 
 
-def test_first_words_wait_longer_while_harper_is_starting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(harper_words, "_STARTUP_WAIT_SEC", 5.0)
-    monkeypatch.setattr(harper_words, "_ANSWER_WAIT_SEC", 0.0)
-    started = time.monotonic()
+def test_a_slow_word_does_not_cost_the_next_ones_their_wait() -> None:
+    """Calc never asks again, so the words after a slow one still have to wait for their answer."""
+    slow = iter([0.3])
 
     def lint(text: str, bcp47: str) -> dict[str, Any]:
-        time.sleep(0.2)
-        return _errors_for(text, {"velky": ["veľký"]})
+        time.sleep(next(slow, 0.0))
+        return _errors_for(text, {"velky": ["veľký"], "wrng": []})
 
     checker = WordChecker(lint)
     assert not checker.check("velky", "sk-SK").valid
-    assert checker._startup_left < 5.0
-    assert time.monotonic() - started < 3.0
+    assert not checker.check("wrng", "sk-SK").valid
+
+
+def test_a_stuck_harper_holds_libreoffice_for_a_limited_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(harper_words, "_START_ALLOWANCE_SEC", 0.2)
+    monkeypatch.setattr(harper_words, "_ALLOWANCE_PER_SEC", 0.0)
+    release = threading.Event()
+
+    def lint(text: str, bcp47: str) -> dict[str, Any]:
+        release.wait(5.0)
+        return {"errors": []}
+
+    checker = WordChecker(lint)
+    started = time.monotonic()
+    for number in range(50):
+        assert checker.check("word" + "abcdefghij"[number % 10] * (number // 10 + 1), "sk-SK").valid
+    assert time.monotonic() - started < 1.0
+    release.set()
+
+
+def test_the_allowance_grows_back_up_to_its_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    checker = WordChecker(lambda _text, _bcp47: {"errors": []})
+    checker._allowance = 0.0
+    now = checker._allowance_at
+    monkeypatch.setattr(harper_words.time, "monotonic", lambda: now + 2.0)
+    assert checker._allowed_wait_locked() == 0.0  # harper-ls has never answered
+    checker._answered = True
+    assert checker._allowed_wait_locked() == pytest.approx(0.4)
+    monkeypatch.setattr(harper_words.time, "monotonic", lambda: now + 1000.0)
+    assert checker._allowed_wait_locked() == harper_words._MAX_WORD_WAIT_SEC
+    assert checker._allowance == harper_words._MAX_ALLOWANCE_SEC
 
 
 def test_words_wait_while_harper_is_starting(monkeypatch: pytest.MonkeyPatch) -> None:

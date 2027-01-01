@@ -28,14 +28,14 @@ from plugin.writer.locale.harper import SPELL_RULE_SUFFIX
 log = logging.getLogger("writeragent.grammar")
 
 # Only Writer asks again after an answer that came late; Calc, Impress and Draw keep "correct"
-# until the text changes. So the caller waits for a running harper-ls: long enough for a word in
-# a loaded language, short enough that a cell full of new words does not hold the main thread.
-_ANSWER_WAIT_SEC: float = 0.3
-# While harper-ls is still starting the first words wait longer, this long in total, so a
-# document opened right after LibreOffice starts is not left unchecked.
-_STARTUP_WAIT_SEC: float = 5.0
-# After an answer that came too late the next words do not wait at all for this long.
-_LATE_PAUSE_SEC: float = 1.0
+# until the text changes. So the caller waits for an answer, but not for long in total when harper-ls
+# is stuck: waiting uses up an allowance that grows back slowly. A word usually takes about 1 ms.
+# The allowance at the start covers harper-ls starting up.
+_START_ALLOWANCE_SEC: float = 5.0
+_MAX_ALLOWANCE_SEC: float = 2.0
+_ALLOWANCE_PER_SEC: float = 0.2
+# One word alone waits no longer than this once harper-ls has answered anything.
+_MAX_WORD_WAIT_SEC: float = 1.0
 _MAX_BATCH_WORDS = 400
 # harper-ls may be downloading or loading a language plugin when the first words arrive.
 _NOT_READY_PAUSE_SEC: float = 0.5
@@ -99,14 +99,14 @@ class WordChecker:
         self._on_late_wrong = on_late_wrong
         # Until the first answer harper-ls counts as starting.
         self._answered = False
-        self._startup_left = _STARTUP_WAIT_SEC
+        self._allowance = _START_ALLOWANCE_SEC
+        self._allowance_at = time.monotonic()
         self._lock = threading.Lock()
         self._cache: OrderedDict[tuple[str, str], WordAnswer] = OrderedDict()
         self._pending: dict[tuple[str, str], threading.Event] = {}
         # Words LibreOffice was told are correct before Harper answered.
         self._assumed: set[tuple[str, str]] = set()
         self._worker: threading.Thread | None = None
-        self._no_wait_until = 0.0
 
     def clear(self) -> None:
         """Forget every answer (the settings that decide them have changed)."""
@@ -133,26 +133,27 @@ class WordChecker:
             if event is None:
                 event = self._pending[key] = threading.Event()
             self._start_worker_locked()
-            starting = False
             if wait is None:
-                if not self._answered:
-                    starting = True
-                    wait = self._startup_left
-                else:
-                    wait = 0.0 if time.monotonic() < self._no_wait_until else _ANSWER_WAIT_SEC
+                wait = self._allowed_wait_locked()
         started = time.monotonic()
         if wait > 0:
             event.wait(wait)
         with self._lock:
-            if starting:
-                self._startup_left = max(0.0, self._startup_left - (time.monotonic() - started))
+            self._allowance = max(0.0, self._allowance - (time.monotonic() - started))
             hit = self._cache.get(key)
             if hit is not None:
                 return hit
             self._assumed.add(key)
-            if not starting:
-                self._no_wait_until = time.monotonic() + _LATE_PAUSE_SEC
         return _CORRECT
+
+    def _allowed_wait_locked(self) -> float:
+        if not self._answered:
+            return self._allowance  # does not grow back: harper-ls may be unable to start at all
+        now = time.monotonic()
+        if self._allowance < _MAX_ALLOWANCE_SEC:
+            self._allowance = min(_MAX_ALLOWANCE_SEC, self._allowance + (now - self._allowance_at) * _ALLOWANCE_PER_SEC)
+        self._allowance_at = now
+        return min(self._allowance, _MAX_WORD_WAIT_SEC)
 
     def _start_worker_locked(self) -> None:
         if self._worker is not None and self._worker.is_alive():
