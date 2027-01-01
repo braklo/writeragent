@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, cast
 
 # Minimal stdlib-only bootstrap (same walk as harper_proofreader) before plugin imports.
 _this = os.path.abspath(__file__)
@@ -27,6 +27,7 @@ from plugin.framework.uno_bootstrap import ensure_plugin_on_path
 
 ensure_plugin_on_path(__file__, levels_up=4, also_add_lib=True)
 
+import uno
 import unohelper
 
 from plugin.framework.config import init_config, user_config_dir
@@ -170,9 +171,7 @@ class HarperSpellChecker(*_BASES):  # type: ignore[misc]
         self._broadcast(_SPELL_CORRECT_WORDS_AGAIN | _SPELL_WRONG_WORDS_AGAIN)
 
     def _broadcast(self, what: int) -> None:
-        import uno
-
-        event = uno.createUnoStruct("com.sun.star.linguistic2.LinguServiceEvent")
+        event = cast("Any", uno.createUnoStruct("com.sun.star.linguistic2.LinguServiceEvent"))
         event.Source = self
         event.nEvent = what
         for listener in list(self._listeners):
