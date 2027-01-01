@@ -98,6 +98,31 @@ def test_languages_of_an_older_harper_ls_are_unknown(automatic: None) -> None:
         assert client.languages("Dobrý deň.", "sk-SK", deadline=time.monotonic() + 5) is None
 
 
+def test_a_word_another_language_knows_is_not_wrong(automatic: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """harper-ls gives a short word to the fallback language, so "not" would be wrong in a Slovak document."""
+    known = {"sk-SK": {"dom"}, "en-US": {"not"}, "en-GB": {"colour"}}
+    asked: list[tuple[str, str, bool]] = []
+
+    def lint_now(text: str, bcp47: str, *, deadline: float, recognize: bool = True) -> tuple[dict[str, Any], None]:
+        asked.append((bcp47, text, recognize))
+        errors = [{"wrong": word, "type": "SpellCheck"} for word in text.split("\n\n") if word not in known[bcp47]]
+        return {"errors": errors}, None
+
+    monkeypatch.setattr(harper.runtime, "lint_now", lint_now)
+    found = harper.harper_lint_words("dom\n\nnot\n\ncolour\n\nvelky", "/tmp/lo-user", "sk-SK")
+    assert found is not None
+    assert [e["wrong"] for e in found["errors"]] == ["velky"]
+    assert asked[1:] == [("en-US", "not\n\ncolour\n\nvelky", False), ("en-GB", "colour\n\nvelky", False)]
+
+
+def test_a_set_language_asks_no_other_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    lint_now = MagicMock(return_value=({"errors": [{"wrong": "not", "type": "SlovakSpellCheck"}]}, None))
+    monkeypatch.setattr(harper.runtime, "lint_now", lint_now)
+    found = harper.harper_lint_words("not", "/tmp/lo-user", "sk-SK")
+    assert found is not None and len(found["errors"]) == 1
+    lint_now.assert_called_once()
+
+
 def test_language_at() -> None:
     parts = [(0, 11, "sk"), (11, 23, "en")]
     assert [language_at(parts, offset) for offset in (0, 10, 11, 23)] == ["sk", "sk", "en", "en"]

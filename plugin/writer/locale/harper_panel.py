@@ -276,7 +276,7 @@ class HarperPanel:
             self._controls[name].addActionListener(CallbackListener(functools.partial(main.post, action)))
         self._controls["findings"].addItemListener(CallbackListener(self.show_selected))
         self._show_finding(None)
-        self._set_detail(_("Checks text that LibreOffice does not check while you type: slides, drawings, cells, text frames and comments."))
+        self._set_detail(_("Checks grammar too where LibreOffice checks only spelling: slides, drawings, cells, text frames and comments."))
         window.addWindowListener(_PanelWindowListener(self))
         self._badge = LanguageBadge(ctx, frame, self._set_language)
         self.relayout()

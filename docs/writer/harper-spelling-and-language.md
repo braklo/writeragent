@@ -26,7 +26,7 @@ In Writer's body text the proofreader leaves spelling findings out when the lang
 **Tools > Options > Language Settings > LibreHarper** has two choices:
 
 - **Language set in LibreOffice** (default): the language the text has in the document.
-- **Recognize the language automatically**: harper-ls recognizes the language of each sentence (`"language": "auto"`). It gets the language set in LibreOffice as `fallbackLanguage`, which decides where the text is too short to tell. That is always so for a single word, unless only another installed language knows it.
+- **Recognize the language automatically**: harper-ls recognizes the language of each sentence (`"language": "auto"`). It gets the language set in LibreOffice as `fallbackLanguage`, which decides where the text is too short to tell. The spell checker sees single words, which harper-ls mostly gives to that fallback, so a wrong word is looked up in the other installed languages too. It is underlined only when none of them knows it; the suggestions come from the language set in LibreOffice.
 
 With automatic recognition every text is a new document for harper-ls, because a document remembers its language and short text would follow the text checked before it. LibreOffice still asks LibreHarper only about text in a language that LibreHarper is configured for.
 

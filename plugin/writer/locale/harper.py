@@ -189,7 +189,7 @@ def normalize_harper_locale_to_bcp47(a_locale: Any) -> str | None:
     return normalized if normalized in HARPER_DIALECTS else None
 
 
-def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
+def _harper_lsp_settings(bcp47: str, user_config_dir: str, *, recognize: bool = True) -> dict[str, Any]:
     plugin_language = _harper_plugin_language(bcp47)
     settings: dict[str, Any]
     if plugin_language:
@@ -198,7 +198,7 @@ def _harper_lsp_settings(bcp47: str, user_config_dir: str) -> dict[str, Any]:
     else:
         # "language" too, so a switch back from a plugin language reaches English again.
         settings = {"language": "en", "dialect": HARPER_DIALECTS.get(bcp47, "American")}
-    if recognizes_language():
+    if recognize and recognizes_language():
         settings["fallbackLanguage"] = settings["language"]
         settings["language"] = AUTOMATIC
     if user_config_dir:
@@ -574,6 +574,7 @@ class HarperRuntime:
         *,
         deadline: float | None = None,
         cancel_event: threading.Event | None = None,
+        recognize: bool = True,
     ) -> dict[str, Any]:
         """Caller holds ``self.lock``."""
         started = time.monotonic()
@@ -585,6 +586,7 @@ class HarperRuntime:
                 bcp47=bcp47,
                 deadline=deadline,
                 cancel_event=cancel_event,
+                recognize=recognize,
             )
             # Harper diagnostics map against `lint_text`, the text actually
             # sent to Harper. Mapping against the original `text` misaligns
@@ -623,8 +625,12 @@ class HarperRuntime:
         *,
         deadline: float | None = None,
         cancel_event: threading.Event | None = None,
+        recognize: bool = True,
     ) -> tuple[dict[str, Any] | None, str | None]:
-        """Lint text under self.lock; does not construct clients."""
+        """Lint text under self.lock; does not construct clients.
+
+        ``recognize=False`` checks in *bcp47* even where Harper recognizes the language itself.
+        """
         if deadline is not None:
             remaining = _deadline_remaining(deadline)
             if remaining <= 0:
@@ -656,6 +662,7 @@ class HarperRuntime:
                     bcp47=bcp47,
                     deadline=deadline,
                     cancel_event=cancel_event,
+                    recognize=recognize,
                 )
                 if new_plugin:
                     self.plugin_loaded.add(new_plugin)
@@ -920,8 +927,8 @@ class HarperLSClient:
         else:
             self._write(_lsp_notification("textDocument/didChange", {"textDocument": {"uri": self.uri, "version": version}, "contentChanges": [{"text": text}]}))
 
-    def _apply_bcp47(self, bcp47: str) -> None:
-        settings = _harper_lsp_settings(bcp47, self.user_config_dir)
+    def _apply_bcp47(self, bcp47: str, *, recognize: bool = True) -> None:
+        settings = _harper_lsp_settings(bcp47, self.user_config_dir, recognize=recognize)
         if bcp47 == self._bcp47 and settings == self._lsp_settings:
             return
         self._bcp47 = bcp47
@@ -992,6 +999,7 @@ class HarperLSClient:
         *,
         deadline: float | None = None,
         cancel_event: threading.Event | None = None,
+        recognize: bool = True,
     ) -> list[Any]:
         # One lint at a time: HarperRuntime.lint_now holds runtime.lock across this call.
         if deadline is None:
@@ -1004,7 +1012,7 @@ class HarperLSClient:
             if not self.is_alive():
                 self._initialize()
 
-            self._apply_bcp47(bcp47)
+            self._apply_bcp47(bcp47, recognize=recognize)
             try:
                 diagnostics = self._check_document(text, deadline)
                 results: list[Any] = [{"diagnostic": diag, "suggestions": []} for diag in diagnostics]
@@ -1266,6 +1274,28 @@ def harper_languages(text: str, bcp47: str) -> list[tuple[int, int, str | None]]
         runtime.lock.release()
 
 
+def _without_words_of_other_languages(res: dict[str, Any], bcp47: str) -> dict[str, Any]:
+    """*res* without the spelling findings for words that another installed language knows.
+
+    harper-ls recognizes the language of a sentence, but gives a single short word to the fallback
+    language. Without this, "not" would be wrong in every English sentence of a Slovak document.
+    """
+    errors = res["errors"]
+    language = bcp47.partition("-")[0]
+    others = ["en-US", "en-GB"] if language != "en" else []
+    others += sorted(normalize_detected_bcp47(other) or other for other in harper_installed_plugins() if other != language)
+    for other in others:
+        wrong = [e["wrong"] for e in errors if e["type"].endswith(SPELL_RULE_SUFFIX)]
+        if not wrong:
+            break
+        again, _reason = runtime.lint_now("\n\n".join(wrong), other, deadline=time.monotonic() + _LINT_BUDGET_SEC, recognize=False)
+        if again is None:
+            break
+        unknown = {e["wrong"] for e in again["errors"] if e["type"].endswith(SPELL_RULE_SUFFIX)}
+        errors = [e for e in errors if e["wrong"] in unknown or not e["type"].endswith(SPELL_RULE_SUFFIX)]
+    return {**res, "errors": errors}
+
+
 def harper_lint_words(text: str, user_config_dir: str, bcp47: str) -> dict[str, Any] | None:
     """Lint *text* on the calling worker thread, for the spell checker's word queue.
 
@@ -1277,6 +1307,8 @@ def harper_lint_words(text: str, user_config_dir: str, bcp47: str) -> dict[str, 
         return {"errors": []}
     try:
         res, _reason = runtime.lint_now(text, bcp47=bcp47, deadline=time.monotonic() + _LINT_BUDGET_SEC)
+        if res is not None and recognizes_language():
+            res = _without_words_of_other_languages(res, bcp47)
     except HarperLockTimeoutError:
         return None
     except Exception:
