@@ -14,6 +14,7 @@ LibreOffice behavior the code depends on:
 - **One answer.** Calc, Impress and Draw do not ask about a word again until the text changes. Only Writer listens to `SPELL_CORRECT_WORDS_AGAIN`. So the main thread waits for a new word, up to 0.3 s, and up to 5 s in total while harper-ls starts. A new word usually takes less than 1 ms.
 - **SolarMutex.** The main thread holds it while it waits, so the worker must not call UNO.
 - **One yes is enough.** LibreOffice accepts a word when any configured spell checker does. A service that stays silent would hide Hunspell's findings, so LibreHarper always answers from Harper. With Hunspell on as well, only words that both reject are underlined.
+- **Phrases.** After a wrong word Writer asks about that word together with the next one, in case a dictionary has the phrase. The answer for text with a space is therefore always "wrong".
 - **Updates.** LibreOffice adds a newly installed spell checker to the configured ones. A user who wants Harper alone turns Hunspell off for the language under **Writing Aids**.
 
 Only Harper's spelling rules count for a single word. A typo that Harper reports under another rule ("teh") is found in Writer's body text only.

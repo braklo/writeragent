@@ -29,7 +29,7 @@ def _errors_for(text: str, wrong: dict[str, list[str]], *, rule: str = "SlovakSp
 
 @pytest.mark.parametrize(
     ("word", "expected"),
-    [("dom", "dom"), ("etc.", "etc"), ("spo\u00adlu", "spolu"), ("20-tich", None), ("2027", None), ("...", None), ("", None), ("dva domy", None)],
+    [("dom", "dom"), ("etc.", "etc"), ("spo\u00adlu", "spolu"), ("20-tich", None), ("2027", None), ("...", None), ("", None)],
 )
 def test_checkable(word: str, expected: str | None) -> None:
     assert checkable(word) == expected
@@ -58,6 +58,15 @@ def test_check_waits_for_harper_and_then_answers_from_the_cache() -> None:
     assert checker.check("dom", "sk-SK", wait=2.0) == WordAnswer(True)
     assert checker.check("velky", "sk-SK", wait=0.0) == WordAnswer(False, ("veľký",))
     assert texts == ["velky", "dom"]
+
+
+def test_a_phrase_is_not_in_the_dictionary() -> None:
+    """Writer asks about "velky dom" after "velky"; "correct" would take the underline off "velky"."""
+
+    def lint(text: str, bcp47: str) -> dict[str, Any]:
+        raise AssertionError("nothing to ask Harper")
+
+    assert WordChecker(lint).check("velky dom.", "sk-SK") == WordAnswer(False, ())
 
 
 def test_late_answer_counts_as_correct_and_asks_libreoffice_again(monkeypatch: pytest.MonkeyPatch) -> None:

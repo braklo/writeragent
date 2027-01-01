@@ -51,6 +51,7 @@ class WordAnswer:
 
 
 _CORRECT = WordAnswer(True)
+_NOT_A_PHRASE = WordAnswer(False)
 
 Lint = Callable[[str, str], "dict[str, Any] | None"]
 
@@ -67,8 +68,6 @@ def checkable(word: str) -> str | None:
     """
     word = word.replace("\u00ad", "").strip().rstrip(".")
     if not word or len(word) > 64 or not any(ch.isalpha() for ch in word) or any(ch.isdigit() for ch in word):
-        return None
-    if any(ch.isspace() for ch in word):
         return None
     return word
 
@@ -120,6 +119,10 @@ class WordChecker:
         cleaned = checkable(word)
         if cleaned is None:
             return _CORRECT
+        if any(ch.isspace() for ch in cleaned):
+            # After a wrong word Writer asks about it together with the next one, in case a dictionary has
+            # the phrase. "Correct" would take the underline off the wrong word.
+            return _NOT_A_PHRASE
         key = (bcp47, cleaned)
         with self._lock:
             hit = self._cache.get(key)
