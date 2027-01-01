@@ -6986,3 +6986,95 @@ msgstr "V zozname je len prvých %d."
 #, python-format
 msgid "Paragraphs in a language without Harper: %d."
 msgstr "Odseky v jazyku, ktorý Harper nekontroluje: %d."
+
+#: plugin/writer/locale/harper_options.py
+msgid "Language of the check"
+msgstr "Jazyk kontroly"
+
+#: plugin/writer/locale/harper_options.py
+msgid "Language set in LibreOffice"
+msgstr "Jazyk nastavený v LibreOffice"
+
+#: plugin/writer/locale/harper_options.py
+#, python-format
+msgid "This document: %s. LibreOffice sets it, for example in the status bar."
+msgstr "Tento dokument: %s. Nastavuje sa v LibreOffice, napríklad v stavovom riadku."
+
+#: plugin/writer/locale/harper_options.py
+msgid "LibreOffice sets it for the document or for a part of the text."
+msgstr "LibreOffice ho nastavuje pre dokument alebo pre časť textu."
+
+#: plugin/writer/locale/harper_options.py
+msgid "Recognize the language automatically"
+msgstr "Rozpoznať jazyk automaticky"
+
+#: plugin/writer/locale/harper_options.py
+msgid "Each sentence is checked in its own language. Short text is checked in the language set in LibreOffice."
+msgstr "Každá veta sa kontroluje vo svojom jazyku. Krátky text sa kontroluje v jazyku nastavenom v LibreOffice."
+
+#: plugin/writer/locale/harper_options.py
+msgid "Installed languages"
+msgstr "Nainštalované jazyky"
+
+#: plugin/writer/locale/harper_badge.py
+#, python-format
+msgid "Language: %s (not checked by Harper)"
+msgstr "Jazyk: %s (Harper ho nekontroluje)"
+
+#: plugin/writer/locale/harper_badge.py
+msgid "Language: none"
+msgstr "Jazyk: žiadny"
+
+#: plugin/writer/locale/harper_badge.py
+#, python-format
+msgid "Language: %s"
+msgstr "Jazyk: %s"
+
+#: plugin/writer/locale/harper_badge.py
+msgid "Language: recognized automatically"
+msgstr "Jazyk: rozpoznáva sa automaticky"
+
+#: plugin/writer/locale/harper_badge.py
+#, python-format
+msgid "Language: %s (recognized)"
+msgstr "Jazyk: %s (rozpoznaný)"
+
+#: plugin/writer/locale/harper_badge.py
+msgid "Language: not installed"
+msgstr "Jazyk: nie je nainštalovaný"
+
+#: plugin/writer/locale/harper_language.py
+msgid "German"
+msgstr "nemčina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "English"
+msgstr "angličtina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Spanish"
+msgstr "španielčina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "French"
+msgstr "francúzština"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Italian"
+msgstr "taliančina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Dutch"
+msgstr "holandčina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Portuguese"
+msgstr "portugalčina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Slovak"
+msgstr "slovenčina"
+
+#: plugin/writer/locale/harper_language.py
+msgid "Ukrainian"
+msgstr "ukrajinčina"
